@@ -148,11 +148,16 @@ export function BarcodePrinter({ isOpen, onClose, products }: BarcodePrinterProp
 
     const print = useReactToPrint({
         contentRef: printRef,
-        documentTitle: "Barcode labels",
-        pageStyle: `@page { size: ${settings.paperWidth}mm ${settings.labelHeight}mm; margin: 0; }
+        documentTitle: "",
+        // Receipt and quotation styles contain global @page rules.
+        ignoreGlobalStyles: true,
+        pageStyle: `@import url('https://fonts.googleapis.com/css2?family=Noto+Sans+Lao:wght@400;700&display=swap');
+            @page { size: ${settings.paperWidth}mm ${settings.labelHeight}mm; margin: 0; }
             html, body { margin: 0; padding: 0; font-family: "Noto Sans Lao", sans-serif; }
-            .barcode-page { break-after: page; page-break-after: always; }
-            .barcode-page:last-child { break-after: auto; page-break-after: auto; }`,
+            * { box-sizing: border-box; }
+            body { line-height: 1.5; }
+            .barcode-page { break-inside: avoid; page-break-inside: avoid; }
+            .barcode-page + .barcode-page { break-before: page; page-break-before: always; }`,
     });
 
     const handleSaveSettings = () => {
@@ -347,7 +352,7 @@ export function BarcodePrinter({ isOpen, onClose, products }: BarcodePrinterProp
                     <Button variant="outline" onClick={onClose}>
                         ປິດ
                     </Button>
-                    <p className="text-xs text-slate-600 text-center">Chrome: More settings → ປິດ Headers and footers, ເລືອກເຈ້ຍຂະໜາດດຽວກັບ preset, Scale 100%</p>
+                    <p className="text-xs text-slate-600 text-center">Driver / Chrome: ເຈ້ຍ {settings.paperWidth} × {settings.labelHeight} mm (1 ແຖວ), Scale 100%, Margins: None, ປິດ Headers and footers. ຖ້າຂ້າມດວງ ໃຫ້ Calibrate ເຈ້ຍ Gap ທີ່ເຄື່ອງພິມ</p>
                     <div className="flex gap-2">
                         <Button onClick={handlePrint} disabled={!barcodeItems.length} className="bg-indigo-600 hover:bg-indigo-700 gap-2 disabled:bg-slate-300">
                             <Printer className="w-4 h-4" />
