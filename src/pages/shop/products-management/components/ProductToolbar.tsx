@@ -1,4 +1,4 @@
-import { Crown, FileSpreadsheet, History, Plus, RotateCcw, Search } from "lucide-react";
+import { Camera, Crown, FileSpreadsheet, History, Plus, RotateCcw, Search } from "lucide-react";
 import type { ProductFilters } from "@/api/products";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -30,6 +30,14 @@ export function ProductToolbar({
 }: ProductToolbarProps) {
     return (
         <div className="flex flex-wrap items-center gap-3 rounded-xl border bg-white p-4 shadow-sm">
+            {/* ມືຖື: ສະແກນດ້ວຍກ້ອງເພື່ອເພີ່ມ ຫຼື ນັບສິນຄ້າ — ຊ່ອນໃນ desktop */}
+            <Button
+                onClick={onCreateClick}
+                className="h-12 w-full gap-2 bg-indigo-600 text-white shadow-sm hover:bg-indigo-700 md:hidden"
+            >
+                <Camera size={20} /> ສະແກນ ເພີ່ມ / ນັບສິນຄ້າ
+            </Button>
+
             <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
                 <div className="relative min-w-[220px] max-w-sm flex-1">
                     <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
@@ -83,7 +91,7 @@ export function ProductToolbar({
                 </Button>
                 <Button
                     onClick={onCreateClick}
-                    className="h-10 gap-2 bg-indigo-600 text-white shadow-sm hover:bg-indigo-700"
+                    className="hidden h-10 gap-2 bg-indigo-600 text-white shadow-sm hover:bg-indigo-700 md:flex"
                 >
                     <Plus size={20} /> ເພີ່ມສິນຄ້າ
                 </Button>
