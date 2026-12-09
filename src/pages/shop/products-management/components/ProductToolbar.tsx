@@ -1,13 +1,15 @@
-import { Crown, History, Plus, RotateCcw, Search } from "lucide-react";
+import { Crown, FileSpreadsheet, History, Plus, RotateCcw, Search } from "lucide-react";
 import type { ProductFilters } from "@/api/products";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ProductFilterBar } from "@/pages/shop/components/ProductFilterBar";
+import { DEFAULT_PRODUCT_SORT } from "../services/productManagementService";
 
 interface ProductToolbarProps {
     filters: ProductFilters;
     isBasicPlan: boolean;
     onCreateClick: () => void;
+    onExportClick: () => void;
     onFilterChange: (filters: ProductFilters) => void;
     onOpenGlobalHistory: () => void;
     onResetFilters: () => void;
@@ -19,6 +21,7 @@ export function ProductToolbar({
     filters,
     isBasicPlan,
     onCreateClick,
+    onExportClick,
     onFilterChange,
     onOpenGlobalHistory,
     onResetFilters,
@@ -42,6 +45,7 @@ export function ProductToolbar({
                 <ProductFilterBar
                     filters={filters}
                     onFilterChange={onFilterChange}
+                    defaultSort={DEFAULT_PRODUCT_SORT}
                 />
                 <Button
                     variant="ghost"
@@ -54,6 +58,14 @@ export function ProductToolbar({
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
+                <Button
+                    variant="outline"
+                    onClick={onExportClick}
+                    className="h-10 border-slate-200 bg-white text-slate-600 hover:text-green-600"
+                >
+                    <FileSpreadsheet size={18} className="mr-2" />
+                    <span>Export Excel</span>
+                </Button>
                 <Button
                     variant="outline"
                     onClick={onOpenGlobalHistory}

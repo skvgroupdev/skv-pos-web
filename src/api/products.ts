@@ -76,7 +76,18 @@ export interface ProductFilters {
     catalogCode?: string;
     catalogPage?: string;
     catalogNumber?: string;
+    /** ຊ່ວງເວລາທີ່ຖືກແກ້ໄຂ — ຄຳນວນເປັນ ISO ຕາມ timezone ຂອງເຄື່ອງຜູ້ໃຊ້ */
+    updatedRange?: "today";
 }
+
+/** ຕົ້ນ-ປາຍຂອງວັນນີ້ ຕາມເວລາເຄື່ອງຜູ້ໃຊ້ */
+const getTodayRange = () => {
+    const start = new Date();
+    start.setHours(0, 0, 0, 0);
+    const end = new Date();
+    end.setHours(23, 59, 59, 999);
+    return { from: start.toISOString(), to: end.toISOString() };
+};
 
 export const getProducts = async (page = 1, limit = 10, search?: string, filters?: ProductFilters) => {
     const params = new URLSearchParams();
@@ -96,6 +107,11 @@ export const getProducts = async (page = 1, limit = 10, search?: string, filters
         if (filters.catalogCode) params.append("catalogCode", filters.catalogCode);
         if (filters.catalogPage) params.append("catalogPage", filters.catalogPage);
         if (filters.catalogNumber) params.append("catalogNumber", filters.catalogNumber);
+        if (filters.updatedRange === "today") {
+            const { from, to } = getTodayRange();
+            params.append("updatedFrom", from);
+            params.append("updatedTo", to);
+        }
     }
 
     const response = await api.get(`/products?${params.toString()}`);
@@ -172,6 +188,12 @@ export const getGlobalTransactions = async (filters: { startDate?: string; endDa
 };
 
 export const adjustProductStock = async (id: string, data: { adjustment: number; type: string; note?: string; cost?: number }) => {
+    const response = await api.post(`/products/${id}/stock`, data);
+    return response.data;
+};
+
+/** ນັບສາງ — ຕັ້ງຈຳນວນຈິງທີ່ນັບໄດ້ໂດຍກົງ, ໝາຍເຫຕຸບໍ່ບັງຄັບ */
+export const countProductStock = async (id: string, data: { countedStock: number; note?: string }) => {
     const response = await api.post(`/products/${id}/stock`, data);
     return response.data;
 };

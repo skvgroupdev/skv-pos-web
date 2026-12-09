@@ -1,3 +1,4 @@
+import { ProductExportModal } from "./components/ProductExportModal";
 import { ProductModals } from "./components/ProductModals";
 import { ProductStatsCards } from "./components/ProductStatsCards";
 import { ProductToolbar } from "./components/ProductToolbar";
@@ -15,6 +16,7 @@ export default function ProductsManagement() {
                 filters={products.filters}
                 isBasicPlan={products.isBasicPlan}
                 onCreateClick={products.handleScanClick}
+                onExportClick={() => products.setIsExportModalOpen(true)}
                 onFilterChange={products.handleFilterChange}
                 onOpenGlobalHistory={products.handleOpenGlobalHistory}
                 onResetFilters={products.resetFilters}
@@ -58,6 +60,7 @@ export default function ProductsManagement() {
                 isStockModalOpen={products.isStockModalOpen}
                 isSubmitting={products.isSubmitting}
                 isUpdatePending={products.updateProductMutation.isPending}
+                onAdjustStock={products.handleAdjustStockFromEdit}
                 onBarcodeScanned={products.handleBarcodeScanned}
                 onEdit={products.handleEdit}
                 onFormSubmit={products.handleFormSubmit}
@@ -68,8 +71,21 @@ export default function ProductsManagement() {
                 onSetScanModalOpen={products.setIsScanModalOpen}
                 onSetStockModalOpen={products.setIsStockModalOpen}
                 onStockCancel={products.handleStockCancel}
+                onStockCount={products.handleStockCount}
                 onStockUpdate={products.handleStockUpdate}
                 productsForPrint={products.productsForPrint}
+            />
+
+            <ProductExportModal
+                columnKeys={products.columnKeys}
+                isExporting={products.isExporting}
+                isOpen={products.isExportModalOpen}
+                onExport={products.handleExport}
+                onOpenChange={products.setIsExportModalOpen}
+                onResetColumns={products.resetColumns}
+                onScopeChange={products.setScope}
+                onToggleColumn={products.toggleColumn}
+                scope={products.scope}
             />
         </div>
     );

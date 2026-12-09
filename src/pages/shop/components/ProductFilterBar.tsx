@@ -20,12 +20,26 @@ import type { Unit } from "@/api/units";
 import { useGetCategories, useGetUnits } from "@/hooks/useProducts";
 import { useEffect, useState } from "react";
 
+const SORT_OPTIONS = [
+    { value: "recently_updated", label: "ແກ້ໄຂລ່າສຸດ" },
+    { value: "best_selling", label: "ຂາຍດີ" },
+    { value: "newest", label: "ເພີ່ມໃໝ່ສຸດ" },
+    { value: "price_high", label: "ລາຄາສູງ → ຕ່ຳ" },
+    { value: "price_low", label: "ລາຄາຕ່ຳ → ສູງ" },
+];
+
+const getSortLabel = (value?: string) => {
+    return SORT_OPTIONS.find((option) => option.value === value)?.label;
+};
+
 interface ProductFilterBarProps {
     filters: ProductFilters;
     onFilterChange: (filters: ProductFilters) => void;
+    /** ການຈັດລຳດັບເລີ່ມຕົ້ນຂອງໜ້ານັ້ນ — ບໍ່ນັບເປັນຕົວກອງທີ່ໃຊ້ງານ */
+    defaultSort?: string;
 }
 
-export function ProductFilterBar({ filters, onFilterChange }: ProductFilterBarProps) {
+export function ProductFilterBar({ filters, onFilterChange, defaultSort = "best_selling" }: ProductFilterBarProps) {
     const { data: categories } = useGetCategories();
     const { data: units } = useGetUnits();
     const [localFilters, setLocalFilters] = useState<ProductFilters>(filters);
@@ -52,7 +66,9 @@ export function ProductFilterBar({ filters, onFilterChange }: ProductFilterBarPr
             catalogNo: undefined,
             catalogCode: undefined,
             catalogPage: undefined,
-            catalogNumber: undefined
+            catalogNumber: undefined,
+            updatedRange: undefined,
+            sort: defaultSort
         };
         onFilterChange(cleared);
         setLocalFilters(cleared);
@@ -67,12 +83,14 @@ export function ProductFilterBar({ filters, onFilterChange }: ProductFilterBarPr
         if (key === 'unit') newFilters.unit = "all";
         if (key === 'status') newFilters.status = "all";
         if (key === 'stockLevel') newFilters.stockLevel = "all";
+        if (key === 'sort') newFilters.sort = defaultSort;
 
         onFilterChange(newFilters);
     };
 
     const activeFilterCount = Object.keys(filters).filter(k => {
         const val = filters[k as keyof ProductFilters];
+        if (k === "sort") return val && val !== defaultSort;
         return val && val !== "all" && val !== undefined;
     }).length;
 
@@ -200,6 +218,43 @@ export function ProductFilterBar({ filters, onFilterChange }: ProductFilterBarPr
                         </div>
 
                         <div className="space-y-2">
+                            <h4 className="font-medium text-sm text-slate-900">ຈັດລຳດັບ</h4>
+                            <Select
+                                value={localFilters.sort || defaultSort}
+                                onValueChange={(v) => setLocalFilters(prev => ({ ...prev, sort: v }))}
+                            >
+                                <SelectTrigger>
+                                    <SelectValue placeholder="ຈັດລຳດັບ" />
+                                </SelectTrigger>
+                                <SelectContent>
+                                    {SORT_OPTIONS.map((option) => (
+                                        <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>
+                                    ))}
+                                </SelectContent>
+                            </Select>
+                        </div>
+
+                        <div className="space-y-2">
+                            <h4 className="font-medium text-sm text-slate-900">ການແກ້ໄຂ</h4>
+                            <div className="flex flex-wrap gap-2">
+                                {[undefined, 'today'].map((range) => (
+                                    <button
+                                        type="button"
+                                        key={range || 'all'}
+                                        onClick={() => setLocalFilters(prev => ({ ...prev, updatedRange: range as ProductFilters['updatedRange'] }))}
+                                        aria-pressed={localFilters.updatedRange === range}
+                                        className={`min-h-9 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${localFilters.updatedRange === range
+                                            ? "bg-slate-900 text-white border-slate-900"
+                                            : "bg-white text-slate-600 border-slate-200 hover:border-slate-300"
+                                            }`}
+                                    >
+                                        {range === 'today' ? 'ແກ້ໄຂວັນນີ້' : 'ທັງໝົດ'}
+                                    </button>
+                                ))}
+                            </div>
+                        </div>
+
+                        <div className="space-y-2">
                             <h4 className="font-medium text-sm text-slate-900">ສະຖານະ</h4>
                             <Select
                                 value={localFilters.status || "all"}
@@ -293,6 +348,22 @@ export function ProductFilterBar({ filters, onFilterChange }: ProductFilterBarPr
                     <Badge variant="outline" className="bg-white pl-2 pr-1 py-1 h-8 gap-1 border-slate-200 font-normal">
                         ຈຳນວນສິນຄ້າ: {filters.stockLevel === 'low' ? 'ເຫຼືອນ້ອຍ' : 'ໝົດແລ້ວ'}
                         <button type="button" aria-label="ລ້າງຕົວກອງຈຳນວນສິນຄ້າ" onClick={() => removeFilter('stockLevel')} className="rounded-full p-1 hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500">
+                            <X className="h-3 w-3 text-slate-500" />
+                        </button>
+                    </Badge>
+                )}
+                {filters.sort && filters.sort !== defaultSort && (
+                    <Badge variant="outline" className="bg-white pl-2 pr-1 py-1 h-8 gap-1 border-slate-200 font-normal">
+                        ຈັດລຳດັບ: {getSortLabel(filters.sort)}
+                        <button type="button" aria-label="ລ້າງການຈັດລຳດັບ" onClick={() => removeFilter('sort')} className="rounded-full p-1 hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500">
+                            <X className="h-3 w-3 text-slate-500" />
+                        </button>
+                    </Badge>
+                )}
+                {filters.updatedRange === "today" && (
+                    <Badge variant="outline" className="bg-white pl-2 pr-1 py-1 h-8 gap-1 border-slate-200 font-normal">
+                        ແກ້ໄຂວັນນີ້
+                        <button type="button" aria-label="ລ້າງຕົວກອງການແກ້ໄຂ" onClick={() => removeFilter('updatedRange')} className="rounded-full p-1 hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500">
                             <X className="h-3 w-3 text-slate-500" />
                         </button>
                     </Badge>

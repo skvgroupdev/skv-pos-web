@@ -31,6 +31,7 @@ interface ProductModalsProps {
     isUpdatePending: boolean;
     onBarcodeScanned: (barcode: string, keepOpen?: boolean) => void;
     onEdit: (product: Product) => void;
+    onAdjustStock: () => void;
     onFormSubmit: (data: CreateProductDto) => void;
     onSetBarcodePrinterOpen: (isOpen: boolean) => void;
     onSetGlobalHistoryOpen: (isOpen: boolean) => void;
@@ -39,6 +40,7 @@ interface ProductModalsProps {
     onSetScanModalOpen: (isOpen: boolean) => void;
     onSetStockModalOpen: (isOpen: boolean) => void;
     onStockCancel: () => void;
+    onStockCount: (productId: string, countedStock: number, note: string) => void;
     onStockUpdate: (
         productId: string,
         adjustment: number,
@@ -63,6 +65,7 @@ export function ProductModals({
     isStockModalOpen,
     isSubmitting,
     isUpdatePending,
+    onAdjustStock,
     onBarcodeScanned,
     onEdit,
     onFormSubmit,
@@ -73,6 +76,7 @@ export function ProductModals({
     onSetScanModalOpen,
     onSetStockModalOpen,
     onStockCancel,
+    onStockCount,
     onStockUpdate,
     productsForPrint,
 }: ProductModalsProps) {
@@ -96,6 +100,8 @@ export function ProductModals({
                             onSubmit={onFormSubmit}
                             onCancel={() => onSetModalOpen(false)}
                             key={editingProduct ? editingProduct._id : "new"}
+                            isEditing={!!editingProduct}
+                            onAdjustStock={onAdjustStock}
                             isLoading={isCreatePending || isUpdatePending}
                         />
                     </div>
@@ -141,6 +147,7 @@ export function ProductModals({
                 onClose={() => onSetStockModalOpen(false)}
                 product={foundProduct}
                 onConfirm={onStockUpdate}
+                onCount={onStockCount}
                 onCancel={onStockCancel}
                 onEdit={(product) => {
                     onSetStockModalOpen(false);

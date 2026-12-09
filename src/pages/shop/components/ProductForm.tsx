@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Trash2, Search, Lock } from "lucide-react";
+import { Trash2, Search, Lock, PackagePlus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -24,6 +24,8 @@ interface ProductFormProps {
     onCancel: () => void;
     isEditing?: boolean;
     isLoading?: boolean;
+    /** ເປີດໂໝດປັບສາງແບບມີປະຫວັດ (ໃຊ້ຕອນແກ້ໄຂ) */
+    onAdjustStock?: () => void;
 }
 
 interface ProductOptionSource {
@@ -39,7 +41,7 @@ const formattedNumber = (num: number) => {
 
 const priceWarningClass = "border-amber-500 bg-amber-50 text-amber-800 focus:border-amber-600 focus:ring-amber-200";
 
-export function ProductForm({ initialData, onSubmit }: ProductFormProps) {
+export function ProductForm({ initialData, onSubmit, isEditing = false, onAdjustStock }: ProductFormProps) {
     const exchangeRates = usePOSStore((state) => state.exchangeRates);
     const { data: unitsData } = useGetUnits();
     const { data: categoriesData } = useGetCategories();
@@ -251,7 +253,27 @@ export function ProductForm({ initialData, onSubmit }: ProductFormProps) {
                         <div className="grid grid-cols-2 gap-4">
                             <div className="space-y-2">
                                 <Label htmlFor="stock">ຈຳນວນໃນສາງ</Label>
-                                <NumericInput id="stock" value={formData.stock} onValueChange={(val) => setFormData({ ...formData, stock: val })} className="bg-slate-50" />
+                                <NumericInput
+                                    id="stock"
+                                    value={formData.stock}
+                                    onValueChange={(val) => setFormData({ ...formData, stock: val })}
+                                    className="bg-slate-50"
+                                    disabled={isEditing}
+                                    readOnly={isEditing}
+                                    aria-describedby={isEditing ? "stock-help" : undefined}
+                                />
+                                {isEditing && (
+                                    <div className="space-y-1">
+                                        <p id="stock-help" className="flex items-center gap-1 text-xs text-slate-500">
+                                            <Lock className="h-3 w-3" /> ປ່ຽນຈຳນວນຕ້ອງຜ່ານການປັບສາງ ເພື່ອບັນທຶກປະຫວັດ
+                                        </p>
+                                        {onAdjustStock && (
+                                            <Button type="button" variant="outline" size="sm" onClick={onAdjustStock} className="h-8 gap-1 text-indigo-600">
+                                                <PackagePlus className="h-4 w-4" /> ປັບສາງ
+                                            </Button>
+                                        )}
+                                    </div>
+                                )}
                             </div>
                             <div className="space-y-2">
                                 <Label htmlFor="minStock">ເຕືອນຂັ້ນຕ່ຳ</Label>

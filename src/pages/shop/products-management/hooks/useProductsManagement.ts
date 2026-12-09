@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import type { CreateProductDto, Product, ProductFilters } from "@/api/products";
-import { adjustProductStock, searchProducts } from "@/api/products";
+import type { CreateProductDto, Product, ProductFilters, UpdateProductDto } from "@/api/products";
+import { adjustProductStock, countProductStock, searchProducts } from "@/api/products";
 import { getTenant } from "@/api/tenants";
 import { useAuthStore } from "@/store/useAuthStore";
 import {
@@ -25,6 +25,7 @@ import {
     type ProductsResponse,
     type TenantSummary,
 } from "../services/productManagementService";
+import { useProductExport } from "./useProductExport";
 
 const readSavedFilters = (): ProductFilters => {
     const saved = localStorage.getItem(PRODUCT_FILTERS_KEY);
@@ -64,6 +65,8 @@ export const useProductsManagement = () => {
     const [productsForPrint, setProductsForPrint] = useState<Product[]>([]);
     const [isBarcodePrinterOpen, setIsBarcodePrinterOpen] = useState(false);
     const [isScanning, setIsScanning] = useState(false);
+    /** ມາຈາກໃສ — ສະແກນບາໂຄດ ຫຼື ຟອມແກ້ໄຂ (ຕັດສິນວ່າກົດຍົກເລີກແລ້ວໄປໃສ) */
+    const [stockSource, setStockSource] = useState<"scan" | "edit">("scan");
     const [isSubmitting, setIsSubmitting] = useState(false);
 
     useEffect(() => {
@@ -98,6 +101,11 @@ export const useProductsManagement = () => {
     const touchUnitMutation = useTouchUnit();
 
     const stats = useMemo(() => getProductStats(productsData), [productsData]);
+    const productExport = useProductExport({
+        filters,
+        searchTerm,
+        shopName: tenant?.shopName || tenant?.name,
+    });
 
     useEffect(() => {
         const lastPage = productsData?.pagination?.totalPages;
@@ -163,6 +171,7 @@ export const useProductsManagement = () => {
     const handleBarcodeScanned = async (barcode: string, keepOpen = false) => {
         setIsScanning(true);
         setKeepScanning(keepOpen);
+        setStockSource("scan");
 
         try {
             const results = await searchProducts(barcode);
@@ -187,6 +196,15 @@ export const useProductsManagement = () => {
         }
     };
 
+    const afterStockChange = () => {
+        queryClient.invalidateQueries({ queryKey: ["products"] });
+        setIsStockModalOpen(false);
+        setFoundProduct(null);
+        if (keepScanning) {
+            setTimeout(() => setIsScanModalOpen(true), 300);
+        }
+    };
+
     const handleStockUpdate = (
         productId: string,
         adjustment: number,
@@ -194,23 +212,36 @@ export const useProductsManagement = () => {
         note: string
     ) => {
         adjustProductStock(productId, { adjustment, type, note })
-            .then(() => {
-                queryClient.invalidateQueries({ queryKey: ["products"] });
-                setIsStockModalOpen(false);
-                setFoundProduct(null);
-                if (keepScanning) {
-                    setTimeout(() => setIsScanModalOpen(true), 300);
-                }
-            })
+            .then(afterStockChange)
             .catch((error: unknown) => {
                 console.error("Failed to adjust stock", error);
+                toast.error("ປັບສາງບໍ່ສຳເລັດ ກະລຸນາລອງໃໝ່");
+            });
+    };
+
+    /** ນັບສາງ — ຕັ້ງຈຳນວນຈິງ ບໍ່ຕ້ອງບວກ/ລົບ */
+    const handleStockCount = (productId: string, countedStock: number, note: string) => {
+        countProductStock(productId, { countedStock, note })
+            .then(afterStockChange)
+            .catch((error: unknown) => {
+                console.error("Failed to count stock", error);
+                toast.error("ບັນທຶກການນັບສາງບໍ່ສຳເລັດ ກະລຸນາລອງໃໝ່");
             });
     };
 
     const handleStockCancel = () => {
         setIsStockModalOpen(false);
         setFoundProduct(null);
-        setIsScanModalOpen(true);
+        if (stockSource === "scan") setIsScanModalOpen(true);
+    };
+
+    /** ປັບສາງຈາກຟອມແກ້ໄຂ — ໃຊ້ທາງ audited ແທນການແກ້ field stock ໂດຍກົງ */
+    const handleAdjustStockFromEdit = () => {
+        if (!editingProduct) return;
+        setIsModalOpen(false);
+        setFoundProduct(editingProduct);
+        setStockSource("edit");
+        setIsStockModalOpen(true);
     };
 
     const touchProductLookups = (data: CreateProductDto) => {
@@ -223,8 +254,11 @@ export const useProductsManagement = () => {
 
         setIsSubmitting(true);
         if (editingProduct) {
+            // stock ປ່ຽນຜ່ານ PUT ບໍ່ໄດ້ — backend ບັງຄັບໃຫ້ໃຊ້ການປັບສາງທີ່ມີປະຫວັດ
+            const updateData: UpdateProductDto = { ...data };
+            delete updateData.stock;
             updateProductMutation.mutate(
-                { id: editingProduct._id, data },
+                { id: editingProduct._id, data: updateData },
                 {
                     onSuccess: () => {
                         touchProductLookups(data);
@@ -273,6 +307,8 @@ export const useProductsManagement = () => {
     };
 
     return {
+        ...productExport,
+        handleAdjustStockFromEdit,
         createProductMutation,
         deleteProductMutation,
         editingProduct,
@@ -292,6 +328,7 @@ export const useProductsManagement = () => {
         handleSearchChange,
         handleStockCancel,
         handleStockCardClick,
+        handleStockCount,
         handleStockUpdate,
         historyProduct,
         isBarcodePrinterOpen,

@@ -9,7 +9,12 @@ import {
     DialogHeader,
     DialogTitle,
 } from "@/components/ui/dialog";
-import { PRODUCT_PAGE_LIMIT, type ProductsResponse } from "../services/productManagementService";
+import {
+    formatUpdatedAt,
+    isUpdatedToday,
+    PRODUCT_PAGE_LIMIT,
+    type ProductsResponse,
+} from "../services/productManagementService";
 
 interface ProductsTableProps {
     isBasicPlan: boolean;
@@ -98,6 +103,11 @@ export function ProductsTable({
                                             <td className="px-3 py-3 align-middle">
                                                 <p className="break-words font-medium text-slate-900">{product.name}</p>
                                                 {product.category && <p className="mt-1 break-words text-xs text-slate-600">{product.category}</p>}
+                                                {product.updatedAt && (
+                                                    <p className={`mt-1 text-xs ${isUpdatedToday(product.updatedAt) ? "font-medium text-indigo-600" : "text-slate-400"}`}>
+                                                        ແກ້ໄຂ {formatUpdatedAt(product.updatedAt)}
+                                                    </p>
+                                                )}
                                             </td>
                                             <td className="break-all px-3 py-3 font-mono text-xs text-slate-700">{product.barcode || "—"}</td>
                                             <td className="px-3 py-3 text-right font-medium tabular-nums text-slate-700">
