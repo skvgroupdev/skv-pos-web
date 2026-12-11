@@ -212,10 +212,10 @@ export function PaymentModal({ open, onClose, totalAmount, cart }: PaymentModalP
                     </div>
 
                     {/* ── Body ──────────────────────────────────────────────── */}
-                    <div className="flex min-h-0 flex-1 overflow-hidden">
+                    <div className="flex min-h-0 flex-1 flex-col overflow-y-auto md:flex-row md:overflow-hidden">
 
                         {/* ─── LEFT: input panel ──────────────────────────── */}
-                        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto p-5">
+                        <div className="flex min-h-0 flex-1 flex-col p-5 md:overflow-y-auto">
 
                             {/* Method tabs */}
                             <div className="mb-5 grid grid-cols-3 gap-2 rounded-xl bg-slate-100 p-1">
@@ -481,7 +481,7 @@ export function PaymentModal({ open, onClose, totalAmount, cart }: PaymentModalP
                         </div>
 
                         {/* ─── RIGHT: summary + confirm ───────────────────── */}
-                        <div className="flex w-64 shrink-0 flex-col border-l border-slate-100 bg-slate-50">
+                        <div className="sticky bottom-0 z-10 flex w-full shrink-0 flex-col border-t border-slate-100 bg-slate-50 md:static md:w-64 md:border-l md:border-t-0">
 
                             {/* Summary */}
                             <div className="flex-1 space-y-3 p-5">

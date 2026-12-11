@@ -34,6 +34,14 @@ const receiptValueStyle = {
     wordBreak: "break-word",
 } as const;
 
+// Money/IDs/dates must never wrap mid-character — a split "150,000" into
+// "150," + "000" is unreadable on a receipt, unlike a wrapped customer name.
+const receiptAmountStyle = {
+    minWidth: 0,
+    textAlign: "right",
+    whiteSpace: "nowrap",
+} as const;
+
 export default function Bill58mm({ data, config }: Bill58mmProps) {
     const fontMultiplier = fontMultipliers[config.fontSize];
     const tenant = getBillTenant(data);
@@ -48,7 +56,7 @@ export default function Bill58mm({ data, config }: Bill58mmProps) {
                 width: "58mm",
                 maxWidth: "58mm",
                 margin: 0,
-                padding: "2mm 5mm 3mm 2mm",
+                padding: "2mm 2mm 3mm 2mm",
                 backgroundColor: "white",
                 color: "#000",
                 fontSize: `calc(13px * ${fontMultiplier})`,
@@ -98,15 +106,15 @@ export default function Bill58mm({ data, config }: Bill58mmProps) {
             <div style={{ marginBottom: 4, borderBottom: "1px dashed #000", paddingBottom: 4 }}>
                 <div className=" text-right text-[13px]">
                     {/* <span>ບິນ</span> */}
-                    <span style={receiptValueStyle}>#{data.orderId}</span>
+                    <span style={receiptAmountStyle}>#{data.orderId}</span>
                 </div>
                 <div className=" text-right text-[13px]">
                     {/* <span>ວັນທີ</span> */}
-                    <span style={receiptValueStyle}>{format(data.createdAt, "dd/MM/yy HH:mm")}</span>
+                    <span style={receiptAmountStyle}>{format(data.createdAt, "dd/MM/yy HH:mm")}</span>
                 </div>
                 <div className=" text-right text-[13px] ">
                     {/* <span>ຜູ້ຂາຍ</span> */}
-                    <span style={receiptValueStyle}>{data.cashierId?.username || "Staff"}</span>
+                    <span style={receiptAmountStyle}>{data.cashierId?.username || "Staff"}</span>
                 </div>
                 <div className=" text-right text-[13px]">
                     {/* <span>ລູກຄ້າ</span> */}
@@ -114,7 +122,7 @@ export default function Bill58mm({ data, config }: Bill58mmProps) {
                 </div>
                 <div className=" text-right text-[13px]">
                     {/* <span>ຊຳລະ</span> */}
-                    <span style={receiptValueStyle}>{getPaymentMethodText(data.paymentMethod)}</span>
+                    <span style={receiptAmountStyle}>{getPaymentMethodText(data.paymentMethod)}</span>
                 </div>
             </div>
 
@@ -126,7 +134,7 @@ export default function Bill58mm({ data, config }: Bill58mmProps) {
                             <span style={{ minWidth: 0, overflowWrap: "anywhere" }}>
                                 {item.quantity} x {formatBillNumber(item.price)}
                             </span>
-                            <span style={receiptValueStyle}>{formatBillNumber(item.price * item.quantity)}</span>
+                            <span style={receiptAmountStyle}>{formatBillNumber(item.price * item.quantity)}</span>
                         </div>
                     </div>
                 ))}
@@ -135,28 +143,28 @@ export default function Bill58mm({ data, config }: Bill58mmProps) {
             <div style={{ borderTop: "1px solid #000", paddingTop: 4, marginBottom: 4 }}>
                 <div style={receiptRowStyle}>
                     <span>ລວມ</span>
-                    <span style={receiptValueStyle}>{formatBillNumber(data.total + discount)}</span>
+                    <span style={receiptAmountStyle}>{formatBillNumber(data.total + discount)}</span>
                 </div>
                 <div style={receiptRowStyle}>
                     <span>ສ່ວນຫຼຸດ</span>
-                    <span style={receiptValueStyle}>{discount > 0 ? `-${formatBillNumber(discount)}` : "0"}</span>
+                    <span style={receiptAmountStyle}>{discount > 0 ? `-${formatBillNumber(discount)}` : "0"}</span>
                 </div>
                 <div style={{ ...receiptRowStyle, fontWeight: 700, borderTop: "1px solid #000", paddingTop: 3, marginTop: 3 }}>
                     <span>ຍອດລວມ</span>
-                    <span style={receiptValueStyle}>{formatBillNumber(data.total)}</span>
+                    <span style={receiptAmountStyle}>{formatBillNumber(data.total)}</span>
                 </div>
                 <div style={receiptRowStyle}>
                     <span>ຮັບ</span>
-                    <span style={receiptValueStyle}>{formatBillNumber(data.paidAmount)}</span>
+                    <span style={receiptAmountStyle}>{formatBillNumber(data.paidAmount)}</span>
                 </div>
                 <div style={receiptRowStyle}>
                     <span>ທອນ</span>
-                    <span style={receiptValueStyle}>{formatBillNumber(data.change)}</span>
+                    <span style={receiptAmountStyle}>{formatBillNumber(data.change)}</span>
                 </div>
                 {data.paymentMethod === "DEBT" && (
                     <div style={{ ...receiptRowStyle, fontWeight: 700 }}>
                         <span>ໜີ້ຄົງເຫຼື ອ</span>
-                        <span style={receiptValueStyle}>{formatBillNumber(remainingAmount)}</span>
+                        <span style={receiptAmountStyle}>{formatBillNumber(remainingAmount)}</span>
                     </div>
                 )}
             </div>

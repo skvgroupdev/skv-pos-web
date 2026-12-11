@@ -60,7 +60,7 @@ export function CustomerSelectionModal({ open, onClose, onSelect }: CustomerSele
 
     return (
         <Dialog open={open} onOpenChange={onClose}>
-            <DialogContent className="max-w-md font-lao">
+            <DialogContent className="flex max-h-[90vh] max-w-md flex-col overflow-y-auto font-lao">
                 <DialogHeader>
                     <DialogTitle>{isCreating ? "ເພີ່ມລູກຄ້າໃໝ່ (New Customer)" : "ເລືອກລູກຄ້າ (Select Customer)"}</DialogTitle>
                 </DialogHeader>

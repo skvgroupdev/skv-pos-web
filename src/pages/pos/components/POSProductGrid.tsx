@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
+    Camera,
     Flame,
     Grid3x3,
     ImageIcon,
@@ -17,9 +18,15 @@ import { Input } from "@/components/ui/input";
 import { getProducts, type Product, type ProductFilters } from "@/api/products";
 import { useGetProducts } from "@/hooks/useProducts";
 import { ProductFilterBar } from "@/pages/shop/components/ProductFilterBar";
+import { BarcodeScannerModal } from "@/pages/shop/components/BarcodeScannerModal";
 import { useCart, useCartMutations } from "@/hooks/useCart";
 import { cn } from "@/lib/utils";
 import { getProductSalePrice, isWholesalePriceFallback, saleModeConfig, type POSSaleMode } from "../posSaleMode";
+
+/** ຈໍນ້ອຍ = ບໍ່ focus ຊ່ອງພິມເອງ ບໍ່ດັ່ງນັ້ນຄີບອດຈະຂຶ້ນມາບັງໜ້າຈໍ (mobile/tablet ບໍ່ມີ scanner ຫົວ keyboard) */
+const isSmallScreen = () => {
+    return typeof window !== "undefined" && window.matchMedia("(max-width: 1024px)").matches;
+};
 
 interface POSProductGridProps {
     saleMode: POSSaleMode;
@@ -60,6 +67,8 @@ export function POSProductGrid({ saleMode, isSaleModeSyncing = false }: POSProdu
         return saved === "grid" || saved === "list" ? saved : "grid";
     });
     const [loadingId, setLoadingId] = useState<string | null>(null);
+    const [isScanModalOpen, setIsScanModalOpen] = useState(false);
+    const [isLookingUpBarcode, setIsLookingUpBarcode] = useState(false);
 
     const barcodeInputRef = useRef<HTMLInputElement>(null);
     const sortBy = "best_selling";
@@ -136,20 +145,26 @@ export function POSProductGrid({ saleMode, isSaleModeSyncing = false }: POSProdu
         }
     };
 
-    const handleBarcodeSubmit = async (e: React.FormEvent) => {
-        e.preventDefault();
-        if (!barcodeInput) return;
-
-        let targetProduct = products.find((product) => product.barcode === barcodeInput);
+    const lookupProductByBarcode = async (code: string): Promise<Product | undefined> => {
+        let targetProduct = products.find((product) => product.barcode === code);
 
         if (!targetProduct) {
             try {
-                const result = await getProducts(1, 1, barcodeInput, { status: "active" });
-                targetProduct = result.data?.find((product: Product) => product.barcode === barcodeInput) || result.data?.[0];
+                const result = await getProducts(1, 1, code, { status: "active" });
+                targetProduct = result.data?.find((product: Product) => product.barcode === code) || result.data?.[0];
             } catch (error) {
                 console.error("Scan lookup failed", error);
             }
         }
+
+        return targetProduct;
+    };
+
+    const handleBarcodeSubmit = async (e: React.FormEvent) => {
+        e.preventDefault();
+        if (!barcodeInput) return;
+
+        const targetProduct = await lookupProductByBarcode(barcodeInput);
 
         if (targetProduct) {
             handleAddToCart(targetProduct);
@@ -158,6 +173,23 @@ export function POSProductGrid({ saleMode, isSaleModeSyncing = false }: POSProdu
 
         toast.error("ບໍ່ພົບສິນຄ້າ");
         setBarcodeInput("");
+    };
+
+    const handleCameraScanned = async (code: string, keepOpen = false) => {
+        setIsScanModalOpen(false);
+        setIsLookingUpBarcode(true);
+        const targetProduct = await lookupProductByBarcode(code);
+        setIsLookingUpBarcode(false);
+
+        if (targetProduct) {
+            handleAddToCart(targetProduct);
+        } else {
+            toast.error("ບໍ່ພົບສິນຄ້າ");
+        }
+
+        if (keepOpen) {
+            setTimeout(() => setIsScanModalOpen(true), 300);
+        }
     };
 
     return (
@@ -172,12 +204,20 @@ export function POSProductGrid({ saleMode, isSaleModeSyncing = false }: POSProdu
                             <Input
                                 ref={barcodeInputRef}
                                 placeholder="ສະແກນບາໂຄດ..."
-                                className={cn("h-10 rounded-md border-slate-300 bg-white pl-9 text-sm font-bold shadow-sm shadow-slate-100 placeholder:text-slate-400", theme.accentText)}
+                                className={cn("h-10 rounded-md border-slate-300 bg-white pl-9 pr-10 text-sm font-bold shadow-sm shadow-slate-100 placeholder:text-slate-400", theme.accentText)}
                                 value={barcodeInput}
                                 onChange={(e) => setBarcodeInput(e.target.value)}
                                 onKeyDown={handleBarcodeKeyDown}
-                                autoFocus
+                                autoFocus={!isSmallScreen()}
                             />
+                            <button
+                                type="button"
+                                onClick={() => setIsScanModalOpen(true)}
+                                title="ສະແກນດ້ວຍກ້ອງ"
+                                className={cn("absolute right-2 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-md hover:bg-slate-100", theme.accentText)}
+                            >
+                                <Camera className="h-4 w-4" />
+                            </button>
                         </form>
                         <div className="relative min-w-0">
                             <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
@@ -271,6 +311,13 @@ export function POSProductGrid({ saleMode, isSaleModeSyncing = false }: POSProdu
                     </div>
                 )}
             </div>
+
+            <BarcodeScannerModal
+                isOpen={isScanModalOpen}
+                onClose={() => setIsScanModalOpen(false)}
+                onBarcodeScanned={handleCameraScanned}
+                isLoading={isLookingUpBarcode}
+            />
         </div>
     );
 }

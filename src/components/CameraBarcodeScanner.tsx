@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import { CameraOff, Loader2, SwitchCamera } from "lucide-react";
+import { CameraOff, Flashlight, FlashlightOff, Loader2, SwitchCamera } from "lucide-react";
+import type { DecodeHintType } from "@zxing/library";
+import type { IScannerControls } from "@zxing/browser";
 import { playScanBeep } from "@/utils/scanBeep";
 
 /** ຈື່ກ້ອງທີ່ຜູ້ໃຊ້ເລືອກ — ມືຖືຫຼາຍເລນມັກເປີດເລນກວ້າງທີ່ໂຟກັສໃກ້ບໍ່ໄດ້ */
@@ -22,12 +24,18 @@ const ERROR_MESSAGES: Record<string, string> = {
 export function CameraBarcodeScanner({ onDetected }: CameraBarcodeScannerProps) {
     const videoRef = useRef<HTMLVideoElement>(null);
     const hasDetectedRef = useRef(false);
+    // ກ້ອງຖ່າຍເຟຣມດຽວຜິດໄດ້ (ມົວ/ມຸມບໍ່ຕົງ) — ຕ້ອງອ່ານໄດ້ຄ່າດຽວກັນ 2 ເຟຣມຕິດກັນກ່ອນຈຶ່ງເຊື່ອ
+    const lastReadRef = useRef({ text: "", count: 0 });
+    const REQUIRED_CONSECUTIVE_READS = 2;
     const [state, setState] = useState<ScannerState>("starting");
     const [errorMessage, setErrorMessage] = useState("");
     const [devices, setDevices] = useState<MediaDeviceInfo[]>([]);
     const [deviceId, setDeviceId] = useState(() => {
         return localStorage.getItem(CAMERA_DEVICE_KEY) || "";
     });
+    const [torchSupported, setTorchSupported] = useState(false);
+    const [torchOn, setTorchOn] = useState(false);
+    const controlsRef = useRef<IScannerControls | null>(null);
 
     // ເກັບ callback ໄວ້ໃນ ref ເພື່ອບໍ່ໃຫ້ກ້ອງເປີດ-ປິດໃໝ່ເວລາ parent re-render
     const onDetectedRef = useRef(onDetected);
@@ -37,7 +45,7 @@ export function CameraBarcodeScanner({ onDetected }: CameraBarcodeScannerProps) 
 
     useEffect(() => {
         let isCancelled = false;
-        let controls: { stop: () => void } | undefined;
+        let controls: IScannerControls | undefined;
 
         const start = async () => {
             if (!navigator.mediaDevices?.getUserMedia) {
@@ -47,27 +55,49 @@ export function CameraBarcodeScanner({ onDetected }: CameraBarcodeScannerProps) 
             }
 
             try {
-                const { BrowserMultiFormatReader } = await import("@zxing/browser");
+                const [{ BrowserMultiFormatReader }, { DecodeHintType }] = await Promise.all([
+                    import("@zxing/browser"),
+                    import("@zxing/library"),
+                ]);
                 if (isCancelled || !videoRef.current) return;
 
-                const reader = new BrowserMultiFormatReader();
-                const video: MediaTrackConstraints = deviceId
-                    ? { deviceId: { exact: deviceId } }
-                    : { facingMode: { ideal: "environment" } };
+                // TRY_HARDER = ໃຊ້ເວລາຫຼາຍຂຶ້ນຕໍ່ເຟຣມ ແລກກັບອ່ານໄດ້ດີຂຶ້ນເວລາບາໂຄດມົວ/ແສງສະທ້ອນ/ຝຸ່ນ
+                const hints = new Map<DecodeHintType, unknown>([[DecodeHintType.TRY_HARDER, true]]);
+                const reader = new BrowserMultiFormatReader(hints);
+                const video: MediaTrackConstraints = {
+                    ...(deviceId ? { deviceId: { exact: deviceId } } : { facingMode: { ideal: "environment" } }),
+                    // ໂຟກັສ/ແສງອັດຕະໂນມັດຕໍ່ເນື່ອງ — browser ທີ່ຮອງຮັບຈະຊ່ວຍດຶງໂຟກັສ ແລະ ປັບແສງສູ້ແສງສະທ້ອນເອງ
+                    advanced: [{ focusMode: "continuous", exposureMode: "continuous" } as MediaTrackConstraintSet],
+                };
 
+                lastReadRef.current = { text: "", count: 0 };
                 controls = await reader.decodeFromConstraints({ video }, videoRef.current, (result) => {
                     if (!result || hasDetectedRef.current) return;
+
+                    const text = result.getText();
+                    lastReadRef.current =
+                        lastReadRef.current.text === text
+                            ? { text, count: lastReadRef.current.count + 1 }
+                            : { text, count: 1 };
+
+                    if (lastReadRef.current.count < REQUIRED_CONSECUTIVE_READS) return;
+
                     hasDetectedRef.current = true;
                     playScanBeep();
                     navigator.vibrate?.(60);
-                    onDetectedRef.current(result.getText());
+                    onDetectedRef.current(text);
                 });
 
                 if (isCancelled) {
                     controls.stop();
                     return;
                 }
+                controlsRef.current = controls;
                 setState("scanning");
+
+                const capabilities = controls.streamVideoCapabilitiesGet?.((track) => [track]);
+                setTorchSupported(Boolean((capabilities as { torch?: boolean } | undefined)?.torch));
+                setTorchOn(false);
 
                 // ຊື່ກ້ອງຈະອ່ານໄດ້ຫຼັງຜູ້ໃຊ້ອະນຸຍາດແລ້ວເທົ່ານັ້ນ
                 const allDevices = await navigator.mediaDevices.enumerateDevices();
@@ -95,6 +125,7 @@ export function CameraBarcodeScanner({ onDetected }: CameraBarcodeScannerProps) 
         return () => {
             isCancelled = true;
             controls?.stop();
+            controlsRef.current = null;
         };
     }, [deviceId]);
 
@@ -103,6 +134,16 @@ export function CameraBarcodeScanner({ onDetected }: CameraBarcodeScannerProps) 
         hasDetectedRef.current = false;
         setState("starting");
         setDeviceId(nextDeviceId);
+    };
+
+    const toggleTorch = async () => {
+        const next = !torchOn;
+        try {
+            await controlsRef.current?.switchTorch?.(next);
+            setTorchOn(next);
+        } catch (error) {
+            console.error("Toggle torch failed", error);
+        }
     };
 
     const cameraPicker = devices.length > 1 && (
@@ -151,8 +192,21 @@ export function CameraBarcodeScanner({ onDetected }: CameraBarcodeScannerProps) 
                         <Loader2 className="h-4 w-4 animate-spin" /> ກຳລັງເປີດກ້ອງ...
                     </div>
                 )}
+                {torchSupported && state === "scanning" && (
+                    <button
+                        type="button"
+                        onClick={toggleTorch}
+                        className="absolute right-2 top-2 flex items-center gap-1 rounded-full bg-black/60 px-3 py-1.5 text-xs text-white"
+                    >
+                        {torchOn ? <FlashlightOff className="h-3.5 w-3.5" /> : <Flashlight className="h-3.5 w-3.5" />}
+                        {torchOn ? "ປິດໄຟ" : "ເປີດໄຟ"}
+                    </button>
+                )}
             </div>
             {cameraPicker}
+            <p className="text-center text-xs text-slate-500">
+                ບາໂຄດມົວ/ຢູ່ເທິງໂລຫະມັນ/ມີຝຸ່ນ — ລອງບ່ຽງມູມໃຫ້ແສງບໍ່ສະທ້ອນເຂົ້າກ້ອງ ແລະ ເຊັດຝຸ່ນອອກກ່ອນ
+            </p>
         </div>
     );
 }
