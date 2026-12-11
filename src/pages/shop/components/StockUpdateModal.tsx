@@ -21,9 +21,9 @@ interface StockUpdateModalProps {
     defaultMode?: StockMode;
 }
 
-const MODES: { value: StockMode; label: string; hint: string }[] = [
-    { value: "count", label: "ນັບສາງ", hint: "ພິມຈຳນວນຈິງ" },
-    { value: "adjust", label: "ຊື້ເຂົ້າ / ເສຍຫາຍ", hint: "ບວກ ຫຼື ລົບ" },
+const MODES: { value: StockMode; label: string }[] = [
+    { value: "count", label: "ນັບສາງ" },
+    { value: "adjust", label: "ຊື້ເຂົ້າ / ເສຍຫາຍ" },
 ];
 
 export function StockUpdateModal({ isOpen, onClose, product, ...formProps }: StockUpdateModalProps) {
@@ -82,11 +82,21 @@ function StockUpdateForm({
                 <div className="rounded-lg bg-slate-50 p-4">
                     <h4 className="font-semibold text-slate-800">{product.name}</h4>
                     <p className="text-sm text-slate-500">ບາໂຄດ: {product.barcode || "—"}</p>
-                    <div className="mt-2 flex justify-between border-t border-slate-200 pt-2">
-                        <span className="text-slate-600">ຈຳນວນໃນລະບົບ:</span>
-                        <span className="font-bold text-slate-800">
-                            {product.stock.toLocaleString()} {product.unit}
-                        </span>
+                    <div className="mt-2 space-y-1 border-t border-slate-200 pt-2">
+                        <div className="flex justify-between">
+                            <span className="text-slate-600">ຈຳນວນໃນລະບົບ:</span>
+                            <span className="font-bold text-slate-800">
+                                {product.stock.toLocaleString()} {product.unit}
+                            </span>
+                        </div>
+                        <div className="flex justify-between">
+                            <span className="text-slate-600">ລາຄາຂາຍ:</span>
+                            {product.sellPrice ? (
+                                <span className="font-bold text-slate-800">{product.sellPrice.toLocaleString()} ₭</span>
+                            ) : (
+                                <span className="font-bold text-red-600">ບໍ່ມີລາຄາຂາຍ</span>
+                            )}
+                        </div>
                     </div>
                 </div>
 
@@ -104,7 +114,6 @@ function StockUpdateForm({
                                 }`}
                             >
                                 <span className="block text-sm font-semibold">{option.label}</span>
-                                <span className="block text-xs text-slate-500">{option.hint}</span>
                             </button>
                         ))}
                     </div>
@@ -121,7 +130,6 @@ function StockUpdateForm({
                             onValueChange={setCountedStock}
                             className="h-12 text-center text-xl font-bold text-indigo-700"
                         />
-                        <p className="text-xs text-slate-500">ພິມຈຳນວນທີ່ມີຢູ່ຈິງ ລະບົບຈະປັບໃຫ້ຕົງເອງ</p>
                     </div>
                 ) : (
                     <div className="grid grid-cols-2 gap-4">
