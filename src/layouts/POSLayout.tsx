@@ -286,22 +286,15 @@ export default function POSLayout() {
             {/* Main Content */}
             <main className="flex-1 flex flex-col overflow-hidden relative">
                 {/* Header */}
-                <header className="z-10 flex h-12 items-center justify-between border-b border-slate-200 bg-white px-3 shadow-sm md:px-4">
+                <header className="z-10 flex h-12 items-center justify-between border-b border-slate-200 bg-white px-4 md:pl-8">
                     <div className="flex items-center gap-2 md:gap-4 overflow-x-auto custom-scrollbar">
-                        <div className={cn(
-                            "flex shrink-0 items-center gap-1.5 rounded-md border px-2 py-1 shadow-sm",
-                            saleMode === "wholesale"
-                                ? "border-emerald-200 bg-emerald-50 text-emerald-700"
-                                : "border-sky-200 bg-sky-50 text-sky-700"
-                        )}>
-                            <ShoppingCart className="h-3.5 w-3.5" />
-                            <span className="text-xs font-black">{saleModeConfig[saleMode].label}</span>
-                        </div>
-                        {/* Exchange Rate Chips */}
+                        <span className={cn("shrink-0 text-sm font-semibold", saleModeConfig[saleMode].accentText)}>
+                            {saleModeConfig[saleMode].label}
+                        </span>
                         {exchangeRates.map((rate) => (
-                            <div key={rate._id} className="flex shrink-0 items-center gap-1.5 rounded-md border border-orange-200 bg-orange-50 px-2 py-1 text-orange-700 shadow-sm">
-                                <span className="text-xs md:text-sm font-bold font-mono">1 {rate.currency} = {rate.rate.toLocaleString()} LAK</span>
-                            </div>
+                            <span key={rate._id} className="shrink-0 text-xs tabular-nums text-slate-500">
+                                1 {rate.currency} = {rate.rate.toLocaleString()} LAK
+                            </span>
                         ))}
                     </div>
 

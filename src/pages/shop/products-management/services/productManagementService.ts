@@ -93,7 +93,7 @@ export const getProductStats = (productsData?: ProductsResponse): ProductStats =
     const totalItems = products.length;
     const totalProducts = products.reduce((sum, p) => sum + p.stock, 0);
     const lowStock = products.filter((product) => {
-        return product.stock > 0 && (product.minStock ?? 0) > 0 && product.stock < (product.minStock ?? 0);
+        return product.stock > 0 && (product.minStock ?? 0) > 0 && product.stock <= (product.minStock ?? 0);
     }).length;
     const outOfStock = products.filter((product) => product.stock <= 0).length;
     const totalValue = products.reduce((sum, product) => {

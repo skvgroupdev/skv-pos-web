@@ -1,69 +1,49 @@
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { ScrollArea } from "@/components/ui/scroll-area";
-import { Trash2, Plus, Minus, CreditCard, User, X, CheckCircle2, Loader2, Crown } from "lucide-react";
+import { Plus, Minus, User, X, Crown } from "lucide-react";
 import { toast } from "sonner";
 import { getTenant } from "@/api/tenants";
 import { useQuery } from "@tanstack/react-query";
 import { cn } from "@/lib/utils";
-import { PaymentModal } from "./PaymentModal";
+import { PaymentModal, type PaymentMethod } from "./PaymentModal";
+import { ProductThumb } from "./ProductThumb";
+import { CustomerPicker } from "./CustomerPicker";
 import { CustomerSelectionModal } from "./CustomerSelectionModal";
 import { useCart, useCartMutations } from "@/hooks/useCart";
 import { usePOSStore } from "@/store/usePOSStore";
-import { Input } from "@/components/ui/input";
 import { saleModeConfig, type POSSaleMode } from "../posSaleMode";
 import type { CartItem } from "@/api/cart";
 import type { Product } from "@/api/products";
 
 type POSCartLine = Omit<CartItem, "product"> & { product: Product };
 
-function QuantityInput({ item, onUpdate, disabled }: { item: POSCartLine, onUpdate: (qty: number) => void, disabled: boolean }) {
-    const [isEditing, setIsEditing] = useState(false);
-    const [value, setValue] = useState("");
+const LINE_COLUMNS = "xl:grid-cols-[56px_minmax(0,1fr)_96px_122px_112px_32px]";
 
-    const handleSubmit = () => {
-        const newQty = parseInt(value);
-        if (!isNaN(newQty) && newQty > 0 && newQty !== item.quantity) {
-            if (newQty > item.product.stock) {
-                toast.error(`ບໍ່ສາມາດປ່ຽນໄດ້ເນື່ອງຈາກເກີນຈຳນວນສະຕ໋ອກ (ມີທັງໝົດ ${item.product.stock})`);
-                setValue(item.quantity.toString());
-                setIsEditing(false);
-                return;
-            }
-            onUpdate(newQty);
-        } else {
-            setValue(item.quantity.toString());
+function QuantityInput({ item, onUpdate, disabled }: { item: POSCartLine; onUpdate: (qty: number) => void; disabled: boolean }) {
+    const commit = (input: HTMLInputElement) => {
+        const newQty = parseInt(input.value);
+        // ຄືນຄ່າເດີມໄວ້ກ່ອນ — ຈະປ່ຽນເມື່ອ server ຢືນຢັນແລ້ວ
+        input.value = item.quantity.toString();
+        if (!newQty || newQty < 0 || newQty === item.quantity) return;
+        if (newQty > item.product.stock) {
+            toast.error(`ບໍ່ສາມາດປ່ຽນໄດ້ເນື່ອງຈາກເກີນຈຳນວນສະຕ໋ອກ (ມີທັງໝົດ ${item.product.stock})`);
+            return;
         }
-        setIsEditing(false);
+        onUpdate(newQty);
     };
 
-    if (isEditing) {
-        return (
-            <Input
-                value={value}
-                onChange={(e) => setValue(e.target.value)}
-                onBlur={handleSubmit}
-                onKeyDown={(e) => {
-                    if (e.key === 'Enter') handleSubmit();
-                }}
-                className="w-12 h-6 text-center text-xs p-0 mx-1"
-                autoFocus
-                disabled={disabled}
-            />
-        );
-    }
-
     return (
-        <span
-            onClick={() => {
-                if (disabled) return;
-                setValue(item.quantity.toString());
-                setIsEditing(true);
-            }}
-            className="w-8 text-center font-bold text-sm bg-white border border-slate-100 rounded mx-1 cursor-pointer hover:bg-slate-50"
-        >
-            {item.quantity}
-        </span>
+        <input
+            key={item.quantity}
+            defaultValue={item.quantity}
+            onFocus={(e) => e.target.select()}
+            onBlur={(e) => commit(e.target)}
+            onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
+            disabled={disabled}
+            inputMode="numeric"
+            aria-label="ຈຳນວນ"
+            className="h-9 w-12 border-x border-slate-200 bg-transparent text-center text-sm font-semibold tabular-nums outline-none focus:bg-slate-50"
+        />
     );
 }
 
@@ -90,8 +70,9 @@ export function POSCart({ saleMode, isSaleModeSyncing = false }: { saleMode: POS
 
     // Separate states for each modal to ensure no conflicts
     const [isPaymentOpen, setIsPaymentOpen] = useState(false);
+    const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("CASH");
     const [isCustomerModalOpen, setIsCustomerModalOpen] = useState(false);
-    const itemRefs = useRef<Record<string, HTMLDivElement | null>>({});
+    const itemRefs = useRef<Record<string, HTMLLIElement | null>>({});
     const previousItemsRef = useRef<{ cartId: string | null; quantities: Record<string, number> }>({
         cartId: null,
         quantities: {},
@@ -103,7 +84,8 @@ export function POSCart({ saleMode, isSaleModeSyncing = false }: { saleMode: POS
 
     // Placeholder for when BE supports customer in cart
     const customer = activeCart?.customer;
-    const saleModeLabel = saleMode === "wholesale" ? "ຂາຍສົ່ງ" : "ຂາຍຍ່ອຍ";
+    const totalQuantity = items.reduce((sum, item) => sum + item.quantity, 0);
+    const hasPlanPermission = tenant?.subscriptionPlan === "ENTERPRISE" || tenant?.subscriptionPlan === "PRO";
     const theme = saleModeConfig[saleMode];
 
     useEffect(() => {
@@ -129,7 +111,7 @@ export function POSCart({ saleMode, isSaleModeSyncing = false }: { saleMode: POS
         const productId = changedItem.product._id;
         setFocusedProductId(productId);
         requestAnimationFrame(() => {
-            itemRefs.current[productId]?.scrollIntoView({ behavior: "smooth", block: "center" });
+            itemRefs.current[productId]?.scrollIntoView({ behavior: "smooth", block: "nearest" });
         });
 
         const timeoutId = window.setTimeout(() => {
@@ -139,157 +121,130 @@ export function POSCart({ saleMode, isSaleModeSyncing = false }: { saleMode: POS
         return () => window.clearTimeout(timeoutId);
     }, [activeCart?._id, items]);
 
+    const handleCreateCart = () => {
+        if (carts.length > 0 && !hasPlanPermission) {
+            toast.error("Upgrade Plan Required", {
+                description: "ກະລຸນາອັບເກຣດແພັກເກດເພື່ອເພີ່ມກະຕ່າຫຼາຍກວ່າ 1 (PRO/ENTERPRISE)"
+            });
+            return;
+        }
+        createCart();
+    };
+
+    const openPayment = (method: PaymentMethod) => {
+        if (method === "DEBT" && !hasPlanPermission) {
+            toast.error("ກະລຸນາອັບເກຣດ PRO/ENTERPRISE ເພື່ອໃຊ້ຕິດໜີ້");
+            return;
+        }
+        setPaymentMethod(method);
+        setIsPaymentOpen(true);
+    };
+
     return (
-        <div className={cn("relative flex h-full flex-col overflow-hidden rounded-lg border bg-white font-lao shadow-md", theme.softBorder)}>
-            {isLoading && (
-                <div className="absolute inset-0 z-50 flex items-center justify-center bg-white/60 backdrop-blur-sm">
-                    <Loader2 className={cn("h-8 w-8 animate-spin", theme.accentText)} />
-                </div>
-            )}
+        <div className="relative flex min-h-0 flex-1 flex-col lg:flex-row">
+            {isLoading && <div className={cn("absolute inset-x-0 top-0 z-20 h-0.5 animate-pulse", theme.activeBg)} />}
 
-            <div className={cn("border-b px-3 py-2.5 text-white", saleMode === "wholesale" ? "border-emerald-800 bg-emerald-950" : "border-sky-800 bg-sky-950")}>
-                <div className="flex items-center justify-between gap-3">
-                    <div className="flex items-center gap-3">
-                        <div>
-                            <p className="text-xs text-slate-400">Checkout</p>
-                        </div>
-                    </div>
-                    <span className={cn(
-                        "rounded-full px-3 py-1 text-xs font-bold",
-                        saleMode === "wholesale" ? "bg-emerald-500/20 text-emerald-100" : "bg-sky-500/20 text-sky-100"
-                    )}>
-                        {saleModeLabel}
-                    </span>
-                </div>
-            </div>
-
-            <div className="flex gap-1.5 overflow-x-auto border-b border-slate-200 bg-slate-100 p-1.5 scrollbar-hide">
-                {carts.map(cart => (
-                    <div
-                        key={cart._id}
-                        onClick={() => setActiveCartId(cart._id)}
-                        className={cn(
-                            "group relative flex min-w-[92px] cursor-pointer select-none items-start gap-2 rounded-md border px-3 py-1.5 text-xs transition-all",
-                            activeCartId === cart._id
-                                ? `${theme.softBorder} bg-white font-bold ${theme.accentText} shadow-sm`
-                                : "bg-slate-50 border-transparent text-slate-500 hover:bg-white hover:shadow-sm"
-                        )}
-                    >
-                        <div className="flex flex-col truncate">
-                            <span className="truncate">{cart.name}</span>
-                            <span className="text-[10px] font-normal text-slate-400">
-                                {cart.items.length} ຢ່າງ
-                            </span>
-                        </div>
-
-                        {carts.length > 1 && (
-                            <button
-                                onClick={(e) => { e.stopPropagation(); removeCart(cart._id); }}
-                                className="absolute top-1 right-1 opacity-0 group-hover:opacity-100 hover:text-red-500 p-0.5 rounded-full hover:bg-red-50 transition-opacity"
-                            >
-                                <X className="h-3 w-3" />
-                            </button>
-                        )}
-                    </div>
-                ))}
-
-                <button
-                    onClick={() => {
-                        const hasPermission = tenant?.subscriptionPlan === 'ENTERPRISE' || tenant?.subscriptionPlan === 'PRO';
-
-                        if (carts.length > 0 && !hasPermission) {
-                            toast.error("Upgrade Plan Required", {
-                                description: "ກະລຸນາອັບເກຣດແພັກເກດເພື່ອເພີ່ມກະຕ່າຫຼາຍກວ່າ 1 (PRO/ENTERPRISE)"
-                            });
-                            return;
-                        }
-                        createCart()
-                    }}
-                    className={cn("relative flex min-h-[36px] w-10 shrink-0 items-center justify-center rounded-md border transition-colors", theme.softBorder, theme.buttonSoft)}
-                    disabled={isLoading}
-                >
-                    <Plus className="h-5 w-5" />
-                    {carts.length > 0 && (tenant?.subscriptionPlan !== 'ENTERPRISE' && tenant?.subscriptionPlan !== 'PRO') && (
-                        <div className="absolute -top-1 -right-1 bg-white rounded-full p-0.5 shadow-sm border border-slate-100">
-                            <Crown className="h-3 w-3 text-yellow-500" />
-                        </div>
-                    )}
-                </button>
-            </div>
-
-            {/* Customer Info (Only show if a cart is active) */}
-            {activeCart && (
-                <div className="border-b border-slate-100 bg-white p-2">
-                    <div
-                        onClick={() => setIsCustomerModalOpen(true)}
-                        className={cn(
-                            "flex cursor-pointer items-center justify-between rounded-md border px-2.5 py-2 transition-all",
-                            customer
-                                ? `${theme.softBg} ${theme.softBorder} ${theme.accentText}`
-                                : "bg-slate-50 border-transparent text-slate-400 hover:bg-slate-100"
-                        )}
-                    >
-                        <div className="flex items-center gap-2">
-                            {customer ? <CheckCircle2 className="h-4 w-4" /> : <User className="h-4 w-4" />}
-                            <span className="text-sm font-bold">
-                                {customer ? customer?.name : "ເພີ່ມລູກຄ້າ"}
-                            </span>
-                        </div>
-                    </div>
-                </div>
-            )}
-
-            <div className="flex items-center justify-between border-b border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-500">
-                <span>ສິນຄ້າໃນບິນ</span>
-                <span>{items.length} ລາຍການ</span>
-            </div>
-
-            {/* Items List */}
-            <ScrollArea className="flex-1 bg-white">
-                <div className="space-y-1.5 p-2">
-                    {!activeCart || items.length === 0 ? (
-                        <div className="flex flex-col items-center justify-center h-64 text-slate-300">
-                            <CreditCard className="h-12 w-12 mb-2 opacity-20" />
-                            <p>ຍັງບໍ່ມີລາຍການສິນຄ້າ</p>
-                            {!activeCart && <p className="text-xs">ກະລຸນາເລືອກ ຫຼື  ສ້າງກະຕ່າໃໝ່</p>}
-                        </div>
-                    ) : (
-                        items.map((item) => (
-                            <div
-                                key={item.product._id}
-                                ref={(node) => {
-                                    itemRefs.current[item.product._id] = node;
-                                }}
-                                className={cn(
-                                    "group rounded-lg border bg-white p-2 shadow-sm transition-all hover:border-slate-200 hover:bg-slate-50",
-                                    focusedProductId === item.product._id
-                                        ? `${theme.softBorder} ${theme.softBg} ring-2 ring-offset-1 ${saleMode === "wholesale" ? "ring-emerald-300" : "ring-sky-300"}`
-                                        : "border-slate-100"
-                                )}
-                            >
-                                <div className="mb-2 flex items-start justify-between gap-2">
-                                    <div className="min-w-0 capitalize">
-                                        <p className="line-clamp-1 text-sm font-bold leading-snug text-slate-900">{item.product.name}</p>
-                                        <p className="mt-1 font-mono text-[10px] text-slate-400">{item.product.barcode || "-"}</p>
-                                        <p className="text-xs font-semibold text-slate-500">{item.price.toLocaleString()} LAK</p>
-                                    </div>
+            {/* ລາຍການໃນບິນ */}
+            <section className="flex min-h-0 min-w-0 flex-1 flex-col">
+                <div className="flex h-12 shrink-0 items-stretch border-b border-slate-200 px-4">
+                    <div className="scrollbar-hide flex min-w-0 flex-1 items-stretch gap-5 overflow-x-auto">
+                        {carts.map((cart) => {
+                            const isActive = activeCartId === cart._id;
+                            return (
+                                <div
+                                    key={cart._id}
+                                    className={cn("flex shrink-0 items-center border-b-2", isActive ? theme.activeBorder : "border-transparent")}
+                                >
                                     <button
-                                        onClick={() => removeFromCart(item.product._id)}
-                                        className="rounded-md border border-red-100 bg-red-50 p-1 text-red-500 transition-colors hover:bg-red-100 hover:text-red-700"
-                                        disabled={isLoading}
-                                        title="ລົບລາຍການ"
+                                        type="button"
+                                        onClick={() => setActiveCartId(cart._id)}
+                                        className={cn("h-full text-sm", isActive ? "font-semibold text-slate-900" : "text-slate-500 hover:text-slate-900")}
                                     >
-                                        <Trash2 className="h-4 w-4" />
+                                        {cart.name} <span className="tabular-nums text-slate-400">{cart.items.length}</span>
                                     </button>
-                                </div>
-                                <div className="flex items-center justify-between gap-3">
-                                    <div className="flex items-center gap-1">
+                                    {carts.length > 1 && (
                                         <button
-                                            className="flex h-7 w-7 items-center justify-center rounded-md bg-slate-100 text-slate-600 hover:bg-slate-200"
+                                            type="button"
+                                            onClick={() => removeCart(cart._id)}
+                                            disabled={isLoading}
+                                            title="ປິດກະຕ່ານີ້"
+                                            className="ml-1 p-1 text-slate-300 hover:text-red-600"
+                                        >
+                                            <X className="h-3.5 w-3.5" />
+                                        </button>
+                                    )}
+                                </div>
+                            );
+                        })}
+                        <button
+                            type="button"
+                            onClick={handleCreateCart}
+                            disabled={isLoading}
+                            title="ເພີ່ມກະຕ່າ"
+                            className="flex shrink-0 items-center gap-1 px-1 text-slate-500 hover:text-slate-900"
+                        >
+                            <Plus className="h-4 w-4" />
+                            {carts.length > 0 && !hasPlanPermission && <Crown className="h-3 w-3 text-yellow-500" />}
+                        </button>
+                    </div>
+                    {activeCart && items.length > 0 && (
+                        <button
+                            type="button"
+                            onClick={() => removeCart(activeCart._id)}
+                            disabled={isLoading}
+                            className="shrink-0 pl-4 text-sm text-slate-500 hover:text-red-600"
+                        >
+                            ລ້າງບິນ
+                        </button>
+                    )}
+                </div>
+
+                {items.length === 0 ? (
+                    <div className="flex flex-1 flex-col items-center justify-center gap-1 p-6 text-center">
+                        <p className="text-base font-semibold text-slate-700">ຍິງບາໂຄດເພື່ອເລີ່ມຂາຍ</p>
+                        <p className="text-sm text-slate-500">ຫຼື ພິມຊື່ສິນຄ້າ / ເລກ Catalog ຢູ່ດ້ານເທິງ</p>
+                    </div>
+                ) : (
+                    <div className="min-h-0 flex-1 overflow-y-auto">
+                        <div className={cn("sticky top-0 z-10 hidden h-9 items-center gap-x-4 border-b border-slate-200 bg-white px-4 text-xs text-slate-500 xl:grid", LINE_COLUMNS)}>
+                            <span className="col-span-2">ສິນຄ້າ</span>
+                            <span className="text-right">ລາຄາ</span>
+                            <span className="text-center">ຈຳນວນ</span>
+                            <span className="text-right">ລວມ</span>
+                        </div>
+                        <ul className="divide-y divide-slate-100">
+                            {items.map((item) => (
+                                <li
+                                    key={item.product._id}
+                                    ref={(node) => {
+                                        itemRefs.current[item.product._id] = node;
+                                    }}
+                                    className={cn(
+                                        "grid grid-cols-[56px_minmax(0,1fr)_auto] items-center gap-x-4 gap-y-2 px-4 py-2 transition-colors duration-500",
+                                        LINE_COLUMNS,
+                                        focusedProductId === item.product._id && theme.softBg
+                                    )}
+                                >
+                                    <ProductThumb product={item.product} className="row-span-2 h-14 w-14 xl:row-span-1" />
+                                    <div className="min-w-0">
+                                        <p className="line-clamp-2 text-sm font-semibold leading-snug text-slate-900">{item.product.name}</p>
+                                        <p className="mt-0.5 truncate text-xs text-slate-500">
+                                            <span className="xl:hidden">{item.price.toLocaleString()} · </span>
+                                            {`ເຫຼືອ ${Math.max(0, item.product.stock - item.quantity)} ${item.product.unit || ""} · ${item.product.barcode || "-"}`}
+                                            {item.product.catalog?.page && ` · Page ${item.product.catalog.page}`}
+                                            {item.product.catalog?.number && ` · Number ${item.product.catalog.number}`}
+                                        </p>
+                                    </div>
+                                    <span className="hidden text-right text-sm tabular-nums text-slate-600 xl:block">{item.price.toLocaleString()}</span>
+                                    <div className="col-start-2 row-start-2 flex w-fit items-center rounded-md border border-slate-200 xl:col-auto xl:row-auto xl:justify-self-center">
+                                        <button
+                                            type="button"
                                             onClick={() => addToCart({ productId: item.product._id, quantity: -1, price: item.price })}
                                             disabled={isLoading}
+                                            title="ຫຼຸດ"
+                                            className="flex h-9 w-9 items-center justify-center text-slate-600 hover:bg-slate-50"
                                         >
-                                            <Minus className="h-3.5 w-3.5" />
+                                            <Minus className="h-4 w-4" />
                                         </button>
                                         <QuantityInput
                                             item={item}
@@ -302,61 +257,112 @@ export function POSCart({ saleMode, isSaleModeSyncing = false }: { saleMode: POS
                                             disabled={isLoading}
                                         />
                                         <button
-                                            className={cn("flex h-7 w-7 items-center justify-center rounded-md", theme.buttonSoft)}
+                                            type="button"
                                             onClick={() => {
                                                 if (item.quantity + 1 > item.product.stock) {
                                                     toast.error(`ບໍ່ສາມາດເພີ່ມໄດ້ເນື່ອງຈາກເກີນຈຳນວນສະຕ໋ອກ (ມີທັງໝົດ ${item.product.stock})`);
                                                     return;
                                                 }
-                                                addToCart({ productId: item.product._id, quantity: 1, price: item.price })
+                                                addToCart({ productId: item.product._id, quantity: 1, price: item.price });
                                             }}
                                             disabled={isLoading}
+                                            title="ເພີ່ມ"
+                                            className="flex h-9 w-9 items-center justify-center text-slate-600 hover:bg-slate-50"
                                         >
-                                            <Plus className="h-3.5 w-3.5" />
+                                            <Plus className="h-4 w-4" />
                                         </button>
                                     </div>
-                                    <div className="text-right">
-                                        <p className="text-xs text-slate-400">ລວມ</p>
-                                        <p className="font-black text-slate-900">{(item.price * item.quantity).toLocaleString()}</p>
-                                    </div>
-                                </div>
-                            </div>
-                        ))
+                                    <span className="col-start-3 row-start-2 text-right text-base font-semibold tabular-nums text-slate-900 xl:col-auto xl:row-auto">
+                                        {(item.price * item.quantity).toLocaleString()}
+                                    </span>
+                                    <button
+                                        type="button"
+                                        onClick={() => removeFromCart(item.product._id)}
+                                        disabled={isLoading}
+                                        title="ລົບລາຍການ"
+                                        className="col-start-3 row-start-1 justify-self-end p-2 text-slate-400 hover:text-red-600 xl:col-auto xl:row-auto"
+                                    >
+                                        <X className="h-4 w-4" />
+                                    </button>
+                                </li>
+                            ))}
+                        </ul>
+                    </div>
+                )}
+            </section>
+
+            {/* ລູກຄ້າ + ຍອດລວມ + ຮັບເງິນ */}
+            <aside className="flex shrink-0 flex-col border-t border-slate-200 lg:w-[320px] lg:border-l lg:border-t-0 xl:w-[360px]">
+                <div className="flex h-12 shrink-0 items-center border-b border-slate-200 px-4 lg:hidden">
+                    <button
+                        type="button"
+                        onClick={() => setIsCustomerModalOpen(true)}
+                        disabled={!activeCart}
+                        className="flex h-full min-w-0 flex-1 items-center gap-2 text-left text-sm"
+                    >
+                        <User className="h-4 w-4 shrink-0 text-slate-400" />
+                        <span className={cn("truncate", customer ? "font-semibold text-slate-900" : "text-slate-500")}>
+                            {customer ? customer.name : "ເລືອກລູກຄ້າ (ບໍ່ບັງຄັບ)"}
+                        </span>
+                    </button>
+                    {customer && (
+                        <button type="button" onClick={() => updateCustomer(null)} disabled={isLoading} title="ເອົາລູກຄ້າອອກ" className="p-2 text-slate-400 hover:text-red-600">
+                            <X className="h-4 w-4" />
+                        </button>
                     )}
                 </div>
-            </ScrollArea>
 
-            {/* Summary Footer */}
-            {activeCart && (
-                <div className={cn("z-10 rounded-t-2xl p-3 text-white shadow-[0_-8px_30px_rgba(15,23,42,0.18)]", saleMode === "wholesale" ? "bg-emerald-950" : "bg-sky-950")}>
-                    <div className="mb-3 flex items-end justify-between">
-                        <div>
-                            <p className="text-xs text-slate-400">ໂໝດລາຄາ</p>
-                            <p className="font-bold text-slate-100">{saleModeLabel}</p>
-                        </div>
-                        <div className="space-y-1 text-right">
-                            <p className="text-slate-400 text-xs">ລວມເງິນທັງໝົດ</p>
-                            <div className="flex items-baseline gap-1">
-                                <span className="text-2xl font-black tracking-tight text-white">{activeCart.total.toLocaleString()}</span>
-                                <span className={cn("text-sm font-medium", saleMode === "wholesale" ? "text-emerald-300" : "text-sky-300")}>LAK</span>
+                {/* ຈໍໃຫຍ່: ຄົ້ນຫາລູກຄ້າໄດ້ເລີຍ ບໍ່ຕ້ອງເປີດ modal */}
+                <div className="hidden min-h-0 flex-1 flex-col lg:flex">
+                    {customer ? (
+                        <div className="flex items-start justify-between gap-2 py-4 pl-5 pr-3">
+                            <div className="min-w-0 space-y-1 text-sm text-slate-500">
+                                <p className="text-base font-semibold text-slate-900">{customer.name}</p>
+                                <p className="tabular-nums">{customer.phone}</p>
+                                {customer.address && <p>{customer.address}</p>}
+                                {customer.totalDebt > 0 && (
+                                    <p className="tabular-nums text-red-600">ໜີ້ຄ້າງ {customer.totalDebt.toLocaleString()}</p>
+                                )}
                             </div>
+                            <button type="button" onClick={() => updateCustomer(null)} disabled={isLoading} title="ປ່ຽນລູກຄ້າ" className="p-2 text-slate-400 hover:text-red-600">
+                                <X className="h-4 w-4" />
+                            </button>
                         </div>
+                    ) : (
+                        activeCart && (
+                            <CustomerPicker key={activeCart._id} isInline onSelect={(selected) => updateCustomer(selected._id)} />
+                        )
+                    )}
+                </div>
+
+                <div className="flex shrink-0 flex-col gap-3 p-4 lg:gap-5 lg:border-t lg:border-slate-200 lg:p-5">
+                    <div className="flex items-end justify-between gap-3 lg:block">
+                        <p className="text-sm text-slate-500">
+                            {items.length} ລາຍການ · {totalQuantity} ຊິ້ນ
+                        </p>
+                        <p className="whitespace-nowrap text-3xl font-bold tabular-nums tracking-tight text-slate-900 lg:mt-1 lg:text-4xl">
+                            {(activeCart?.total ?? 0).toLocaleString()} <span className="text-base font-medium text-slate-500">LAK</span>
+                        </p>
                     </div>
 
-                    <div className="grid grid-cols-4 gap-2">
-                        <Button variant="outline" className="col-span-1 h-10 border-slate-700 bg-slate-800 text-slate-300 hover:bg-slate-700 hover:text-white" onClick={() => removeCart(activeCart._id)} disabled={isLoading}>
-                            <Trash2 className="h-4 w-4" />
-                        </Button>
+                    <div className="grid grid-cols-4 gap-2 lg:grid-cols-2">
                         <Button
-                            className={cn("col-span-3 h-10 text-base font-bold text-white shadow-lg", theme.buttonSolid)}
-                            onClick={() => setIsPaymentOpen(true)}
+                            className={cn("col-span-2 h-14 text-base font-semibold text-white", theme.buttonSolid)}
+                            onClick={() => openPayment("CASH")}
                             disabled={items.length === 0 || isLoading}
                         >
-                            ຮັບເງິນ
+                            ຮັບເງິນສົດ
+                        </Button>
+                        <Button variant="outline" className="h-14 font-semibold shadow-none lg:h-12" onClick={() => openPayment("TRANSFER")} disabled={items.length === 0 || isLoading}>
+                            ເງິນໂອນ
+                        </Button>
+                        <Button variant="outline" className="h-14 font-semibold shadow-none lg:h-12" onClick={() => openPayment("DEBT")} disabled={items.length === 0 || isLoading}>
+                            ຕິດໜີ້
+                            {!hasPlanPermission && <Crown className="h-3 w-3 text-yellow-500" />}
                         </Button>
                     </div>
                 </div>
-            )}
+            </aside>
 
             {/* Render Modals at Root Level */}
             {activeCart && (
@@ -365,11 +371,13 @@ export function POSCart({ saleMode, isSaleModeSyncing = false }: { saleMode: POS
                     onClose={() => setIsPaymentOpen(false)}
                     totalAmount={activeCart.total}
                     cart={activeCart}
+                    initialMethod={paymentMethod}
                 />
             )}
 
             <CustomerSelectionModal
                 open={isCustomerModalOpen}
+                selectedId={customer?._id}
                 onClose={() => setIsCustomerModalOpen(false)}
                 onSelect={(customer) => {
                     updateCustomer(customer?._id || null); // Pass ID

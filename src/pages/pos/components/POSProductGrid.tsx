@@ -1,31 +1,46 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import {
-    Camera,
-    Flame,
-    Grid3x3,
-    ImageIcon,
-    List,
-    Package,
-    Plus,
-    ScanBarcode,
-    Search,
-} from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Camera, Loader2, Search, X } from "lucide-react";
 import { toast } from "sonner";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
-import { getProducts, type Product, type ProductFilters } from "@/api/products";
+import { getProductByBarcode, getProducts, type Product } from "@/api/products";
 import { useGetProducts } from "@/hooks/useProducts";
-import { ProductFilterBar } from "@/pages/shop/components/ProductFilterBar";
 import { BarcodeScannerModal } from "@/pages/shop/components/BarcodeScannerModal";
 import { useCart, useCartMutations } from "@/hooks/useCart";
 import { cn } from "@/lib/utils";
 import { getProductSalePrice, isWholesalePriceFallback, saleModeConfig, type POSSaleMode } from "../posSaleMode";
+import { ProductThumb } from "./ProductThumb";
 
-/** ຈໍນ້ອຍ = ບໍ່ focus ຊ່ອງພິມເອງ ບໍ່ດັ່ງນັ້ນຄີບອດຈະຂຶ້ນມາບັງໜ້າຈໍ (mobile/tablet ບໍ່ມີ scanner ຫົວ keyboard) */
-const isSmallScreen = () => {
-    return typeof window !== "undefined" && window.matchMedia("(max-width: 1024px)").matches;
+const RESULT_LIMIT = 30;
+
+const EMPTY_CATALOG = { No: "", code: "", page: "", number: "" };
+type CatalogSearch = typeof EMPTY_CATALOG;
+
+const CATALOG_FIELDS: { key: keyof CatalogSearch; label: string }[] = [
+    { key: "No", label: "Cat. No" },
+    { key: "code", label: "Code" },
+    { key: "page", label: "Page" },
+    { key: "number", label: "Number" },
+];
+
+const EMPTY_SEARCH = { text: "", catalog: EMPTY_CATALOG };
+
+const hasCatalog = (catalog: CatalogSearch) => Object.values(catalog).some((value) => value.trim());
+
+const toFilters = (catalog: CatalogSearch) => ({
+    status: "active",
+    sort: "best_selling",
+    catalogNo: catalog.No.trim() || undefined,
+    catalogCode: catalog.code.trim() || undefined,
+    catalogPage: catalog.page.trim() || undefined,
+    catalogNumber: catalog.number.trim() || undefined,
+});
+
+/** ໂຕອັກສອນຕາມຕຳແໜ່ງປຸ່ມ — ເຄື່ອງສະແກນຈະພິມອອກເປັນພາສາລາວ ຖ້າຄອມຕັ້ງແປ້ນພິມລາວໄວ້ */
+const getPhysicalChar = (e: KeyboardEvent) => {
+    if (e.code.startsWith("Digit")) return e.code.slice(5);
+    if (e.code.startsWith("Key")) return e.shiftKey ? e.code.slice(3) : e.code.slice(3).toLowerCase();
+    if (/^Numpad\d$/.test(e.code)) return e.code.slice(6);
+    if (e.code === "Minus" || e.code === "NumpadSubtract") return "-";
+    return "";
 };
 
 interface POSProductGridProps {
@@ -33,62 +48,85 @@ interface POSProductGridProps {
     isSaleModeSyncing?: boolean;
 }
 
-const getProductImage = (product: Product) => {
-    return product.imageVariants?.[0]?.medium || product.imageVariants?.[0]?.small || product.images?.[0] || "";
-};
-
-function ProductImage({ product }: { product: Product }) {
-    const imageUrl = getProductImage(product);
-
-    if (!imageUrl) {
-        return (
-            <div className="flex h-full w-full items-center justify-center bg-slate-100 text-slate-300">
-                <ImageIcon className="h-10 w-10" />
-            </div>
-        );
-    }
-
-    return (
-        <img
-            src={imageUrl}
-            alt={product.name}
-            loading="lazy"
-            className="h-full w-full object-contain p-1 transition-transform duration-300 group-hover:scale-105"
-        />
-    );
-}
-
 export function POSProductGrid({ saleMode, isSaleModeSyncing = false }: POSProductGridProps) {
-    const [searchTerm, setSearchTerm] = useState("");
-    const [barcodeInput, setBarcodeInput] = useState("");
-    const [filters, setFilters] = useState<ProductFilters>({ status: "active" });
-    const [viewMode, setViewMode] = useState<"grid" | "list">(() => {
-        const saved = localStorage.getItem("posViewMode");
-        return saved === "grid" || saved === "list" ? saved : "grid";
-    });
-    const [loadingId, setLoadingId] = useState<string | null>(null);
+    const [search, setSearch] = useState(EMPTY_SEARCH);
+    const [debouncedSearch, setDebouncedSearch] = useState(EMPTY_SEARCH);
+    const [isOpen, setIsOpen] = useState(false);
+    const [highlighted, setHighlighted] = useState(-1);
+    const [isAdding, setIsAdding] = useState(false);
     const [isScanModalOpen, setIsScanModalOpen] = useState(false);
-    const [isLookingUpBarcode, setIsLookingUpBarcode] = useState(false);
+    const [isLookingUp, setIsLookingUp] = useState(false);
 
-    const barcodeInputRef = useRef<HTMLInputElement>(null);
-    const sortBy = "best_selling";
-    const activeFilters = useMemo(() => ({ ...filters, sort: sortBy }), [filters]);
-    const { data: productsData, isLoading } = useGetProducts(1, 100, searchTerm, activeFilters);
+    const wrapperRef = useRef<HTMLDivElement>(null);
+    const inputRef = useRef<HTMLInputElement>(null);
+    const scanBufferRef = useRef("");
+
     const { activeCart } = useCart();
     const { addToCart, isLoading: isCartLoading } = useCartMutations();
-    const products: Product[] = productsData?.data || [];
     const theme = saleModeConfig[saleMode];
 
-    useEffect(() => {
-        localStorage.setItem("posViewMode", viewMode);
-    }, [viewMode]);
+    const hasSearch = !!search.text.trim() || hasCatalog(search.catalog);
+    const hasDebouncedSearch = !!debouncedSearch.text.trim() || hasCatalog(debouncedSearch.catalog);
 
     useEffect(() => {
-        barcodeInputRef.current?.focus();
+        const timeoutId = window.setTimeout(() => setDebouncedSearch(search), 250);
+        return () => window.clearTimeout(timeoutId);
+    }, [search]);
+
+    const { data, isFetching } = useGetProducts(
+        1,
+        RESULT_LIMIT,
+        debouncedSearch.text.trim(),
+        toFilters(debouncedSearch.catalog),
+        hasDebouncedSearch
+    );
+    const isSearching = isFetching || search !== debouncedSearch;
+    const results: Product[] = isSearching ? [] : data?.data || [];
+
+    const changeSearch = (next: typeof EMPTY_SEARCH) => {
+        setSearch(next);
+        setHighlighted(-1);
+        setIsOpen(!!next.text.trim() || hasCatalog(next.catalog));
+    };
+
+    const resetSearch = () => {
+        scanBufferRef.current = "";
+        setDebouncedSearch(EMPTY_SEARCH);
+        changeSearch(EMPTY_SEARCH);
+        inputRef.current?.focus();
+    };
+
+    useEffect(() => {
+        const handleClickOutside = (e: MouseEvent) => {
+            if (!wrapperRef.current?.contains(e.target as Node)) setIsOpen(false);
+        };
+        document.addEventListener("mousedown", handleClickOutside);
+        return () => document.removeEventListener("mousedown", handleClickOutside);
+    }, []);
+
+    const recordScanKey = (e: KeyboardEvent) => {
+        const input = inputRef.current;
+        const isReplacingAll = !input?.value || (input.selectionStart === 0 && input.selectionEnd === input.value.length);
+        if (isReplacingAll) scanBufferRef.current = "";
+        scanBufferRef.current += getPhysicalChar(e);
+    };
+
+    // ຍິງບາໂຄດໄດ້ທຸກເວລາ ໂດຍບໍ່ຕ້ອງກົດຊ່ອງຄົ້ນຫາກ່ອນ
+    useEffect(() => {
+        const handleGlobalKey = (e: KeyboardEvent) => {
+            if (e.key.length !== 1 || e.key === " " || e.ctrlKey || e.altKey || e.metaKey) return;
+            if ((e.target as HTMLElement).closest("input, textarea, select, [contenteditable], [role=dialog]")) return;
+            if (document.querySelector("[role=dialog]")) return;
+            inputRef.current?.focus();
+            inputRef.current?.select();
+            recordScanKey(e);
+        };
+        document.addEventListener("keydown", handleGlobalKey);
+        return () => document.removeEventListener("keydown", handleGlobalKey);
     }, []);
 
     const handleAddToCart = (product: Product) => {
-        if (isCartLoading || loadingId || isSaleModeSyncing) return;
+        if (isCartLoading || isAdding || isSaleModeSyncing) return;
 
         if (product.status === "inactive") {
             toast.error("ສິນຄ້າບໍ່ພ້ອມໃຊ້ງານ");
@@ -106,347 +144,226 @@ export function POSProductGrid({ saleMode, isSaleModeSyncing = false }: POSProdu
             return;
         }
 
-        setLoadingId(product._id);
+        setIsAdding(true);
         addToCart(
-            {
-                productId: product._id,
-                quantity: 1,
-                price: getProductSalePrice(product, saleMode),
-            },
-            {
-                onSuccess: () => {
-                    toast.success(`ເພີ່ມ ${product.name} ແລ້ວ`);
-                    setLoadingId(null);
-                    setBarcodeInput("");
-                    barcodeInputRef.current?.focus();
-                },
-                onError: () => {
-                    setLoadingId(null);
-                    barcodeInputRef.current?.focus();
-                },
-            }
+            { productId: product._id, quantity: 1, price: getProductSalePrice(product, saleMode) },
+            { onSuccess: resetSearch, onSettled: () => setIsAdding(false) }
         );
     };
 
-    const handleBarcodeKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
-        if (["Enter", "Backspace", "Tab"].includes(e.key)) return;
-        if (e.ctrlKey || e.altKey || e.metaKey) return;
-
-        let char = "";
-        if (e.code.startsWith("Digit")) char = e.code.replace("Digit", "");
-        if (e.code.startsWith("Key")) char = e.code.replace("Key", "").toLowerCase();
-        if (e.code === "Minus") char = "-";
-        if (e.code === "Equal") char = "=";
-        if (e.code.startsWith("Numpad") && e.code.length === 7) char = e.code.replace("Numpad", "");
-
-        if (char) {
-            e.preventDefault();
-            setBarcodeInput((prev) => prev + char);
-        }
-    };
-
-    const lookupProductByBarcode = async (code: string): Promise<Product | undefined> => {
-        let targetProduct = products.find((product) => product.barcode === code);
-
-        if (!targetProduct) {
-            try {
-                const result = await getProducts(1, 1, code, { status: "active" });
-                targetProduct = result.data?.find((product: Product) => product.barcode === code) || result.data?.[0];
-            } catch (error) {
-                console.error("Scan lookup failed", error);
+    const submitBarcode = async (code: string, scannedCode = "") => {
+        setIsLookingUp(true);
+        try {
+            for (const candidate of new Set([code, scannedCode, scannedCode.toLowerCase()])) {
+                const product = candidate && (await getProductByBarcode(candidate));
+                if (product) {
+                    handleAddToCart(product);
+                    return;
+                }
             }
+            // ບໍ່ເພີ່ມອັນທີ່ຄ້າຍກັນໃຫ້ເອງ — ພະນັກງານຕ້ອງເລືອກຈາກລາຍການ
+            toast.error(`ບໍ່ມີບາໂຄດ "${code}"`);
+            inputRef.current?.select();
+        } catch {
+            toast.error("ຄົ້ນຫາສິນຄ້າບໍ່ສຳເລັດ");
+        } finally {
+            setIsLookingUp(false);
         }
-
-        return targetProduct;
     };
 
-    const handleBarcodeSubmit = async (e: React.FormEvent) => {
-        e.preventDefault();
-        if (!barcodeInput) return;
-
-        const targetProduct = await lookupProductByBarcode(barcodeInput);
-
-        if (targetProduct) {
-            handleAddToCart(targetProduct);
-            return;
+    /** ເພີ່ມໃຫ້ເລີຍ ສະເພາະເມື່ອມີສິນຄ້າດຽວທີ່ຕົງທຸກຊ່ອງທີ່ພິມ (ໜ້າ/ເລກດຽວກັນ ອາດມີໃນຫຼາຍ catalog) */
+    const submitCatalog = async () => {
+        setIsLookingUp(true);
+        try {
+            const response = await getProducts(1, RESULT_LIMIT, undefined, toFilters(search.catalog));
+            const found: Product[] = response.data || [];
+            const exact = found.filter((product) =>
+                CATALOG_FIELDS.every(({ key }) => {
+                    const value = search.catalog[key].trim().toLowerCase();
+                    return !value || product.catalog?.[key]?.toLowerCase() === value;
+                })
+            );
+            if (exact.length === 1 && found.length < RESULT_LIMIT) handleAddToCart(exact[0]);
+        } catch {
+            toast.error("ຄົ້ນຫາສິນຄ້າບໍ່ສຳເລັດ");
+        } finally {
+            setIsLookingUp(false);
         }
+    };
 
-        toast.error("ບໍ່ພົບສິນຄ້າ");
-        setBarcodeInput("");
+    const handleSubmit = (e: React.FormEvent) => {
+        e.preventDefault();
+        if (!hasSearch || isLookingUp) return;
+
+        if (isOpen && results[highlighted]) {
+            handleAddToCart(results[highlighted]);
+        } else if (hasCatalog(search.catalog)) {
+            void submitCatalog();
+        } else {
+            void submitBarcode(search.text.trim(), scanBufferRef.current);
+        }
+    };
+
+    const handleKeyDown = (e: React.KeyboardEvent) => {
+        if (e.key === "Escape") {
+            resetSearch();
+        } else if (e.key === "ArrowDown") {
+            e.preventDefault();
+            setHighlighted((index) => Math.min(index + 1, results.length - 1));
+        } else if (e.key === "ArrowUp") {
+            e.preventDefault();
+            setHighlighted((index) => Math.max(index - 1, 0));
+        }
     };
 
     const handleCameraScanned = async (code: string, keepOpen = false) => {
         setIsScanModalOpen(false);
-        setIsLookingUpBarcode(true);
-        const targetProduct = await lookupProductByBarcode(code);
-        setIsLookingUpBarcode(false);
-
-        if (targetProduct) {
-            handleAddToCart(targetProduct);
-        } else {
-            toast.error("ບໍ່ພົບສິນຄ້າ");
-        }
-
+        await submitBarcode(code);
         if (keepOpen) {
             setTimeout(() => setIsScanModalOpen(true), 300);
         }
     };
 
     return (
-        <div className="flex h-full flex-col gap-2">
-            <div className={cn("rounded-lg")}>
-                <div className="flex flex-col gap-2 px-2.5 py-2 lg:flex-row lg:items-center">
-                   
-
-                    <div className="grid min-w-0 flex-1 gap-2 md:grid-cols-[minmax(180px,0.42fr)_minmax(260px,1fr)]">
-                        <form onSubmit={handleBarcodeSubmit} className="relative min-w-0">
-                            <ScanBarcode className={cn("absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2", theme.accentText)} />
-                            <Input
-                                ref={barcodeInputRef}
-                                placeholder="ສະແກນບາໂຄດ..."
-                                className={cn("h-10 rounded-md border-slate-300 bg-white pl-9 pr-10 text-sm font-bold shadow-sm shadow-slate-100 placeholder:text-slate-400", theme.accentText)}
-                                value={barcodeInput}
-                                onChange={(e) => setBarcodeInput(e.target.value)}
-                                onKeyDown={handleBarcodeKeyDown}
-                                autoFocus={!isSmallScreen()}
-                            />
-                            <button
-                                type="button"
-                                onClick={() => setIsScanModalOpen(true)}
-                                title="ສະແກນດ້ວຍກ້ອງ"
-                                className={cn("absolute right-2 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-md hover:bg-slate-100", theme.accentText)}
-                            >
-                                <Camera className="h-4 w-4" />
-                            </button>
-                        </form>
-                        <div className="relative min-w-0">
-                            <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-                            <Input
-                                placeholder="ຄົ້ນຫາຊື່ສິນຄ້າ, ບາໂຄດ, ຍີ່ຫໍ້..."
-                                className="h-10 rounded-md border-slate-300 bg-white pl-9 pr-8 text-sm font-medium shadow-sm shadow-slate-100"
-                                value={searchTerm}
-                                onChange={(e) => setSearchTerm(e.target.value)}
-                            />
-                            {searchTerm && (
-                                <button
-                                    type="button"
-                                    onClick={() => setSearchTerm("")}
-                                    className="absolute right-3 top-1/2 -translate-y-1/2 text-sm font-bold text-slate-400 hover:text-slate-700"
-                                >
-                                    x
-                                </button>
-                            )}
-                        </div>
-                    </div>
-
-                    <div className="flex shrink-0 items-center gap-2">
-                        <ProductFilterBar filters={filters} onFilterChange={setFilters} />
-                        <div className="flex overflow-hidden rounded-md border border-slate-200 bg-white">
-                            <Button
-                                type="button"
-                                variant="ghost"
-                                size="icon"
-                                onClick={() => setViewMode("grid")}
-                                className={cn("h-10 w-10 rounded-none", viewMode === "grid" && `${theme.activeBg} text-white hover:text-white`)}
-                                title="Grid View"
-                            >
-                                <Grid3x3 className="h-4 w-4" />
-                            </Button>
-                            <Button
-                                type="button"
-                                variant="ghost"
-                                size="icon"
-                                onClick={() => setViewMode("list")}
-                                className={cn("h-10 w-10 rounded-none border-l border-slate-200", viewMode === "list" && `${theme.activeBg} text-white hover:text-white`)}
-                                title="List View"
-                            >
-                                <List className="h-4 w-4" />
-                            </Button>
-                        </div>
-                    </div>
+        <div ref={wrapperRef} className="relative z-30 shrink-0 border-b border-slate-200 bg-white">
+            <form onSubmit={handleSubmit} onKeyDown={handleKeyDown} className="flex flex-col md:h-14 md:flex-row">
+                <div className="flex h-14 min-w-0 items-center gap-3 px-4 md:flex-1">
+                    {isLookingUp ? (
+                        <Loader2 className={cn("h-5 w-5 shrink-0 animate-spin", theme.accentText)} />
+                    ) : (
+                        <Search className="h-5 w-5 shrink-0 text-slate-400" />
+                    )}
+                    <input
+                        ref={inputRef}
+                        value={search.text}
+                        onChange={(e) => changeSearch({ text: e.target.value, catalog: EMPTY_CATALOG })}
+                        onKeyDown={(e) => {
+                            if (e.key === "Backspace") scanBufferRef.current = scanBufferRef.current.slice(0, -1);
+                            else if (!e.ctrlKey && !e.altKey && !e.metaKey) recordScanKey(e.nativeEvent);
+                        }}
+                        onFocus={() => setIsOpen(hasSearch)}
+                        placeholder="ຍິງບາໂຄດ ຫຼື ພິມຊື່ສິນຄ້າ"
+                        aria-label="ຍິງບາໂຄດ ຫຼື ພິມຊື່ສິນຄ້າ"
+                        autoComplete="off"
+                        autoFocus={window.matchMedia("(min-width: 1025px)").matches}
+                        className="h-full min-w-0 flex-1 bg-transparent text-base text-slate-900 outline-none placeholder:text-slate-400"
+                    />
+                    {hasSearch && (
+                        <button type="button" onClick={resetSearch} title="ລ້າງ" className="p-2 text-slate-400 hover:text-slate-700">
+                            <X className="h-4 w-4" />
+                        </button>
+                    )}
+                    <button
+                        type="button"
+                        onClick={() => setIsScanModalOpen(true)}
+                        title="ສະແກນດ້ວຍກ້ອງ"
+                        className="p-2 text-slate-500 hover:text-slate-900"
+                    >
+                        <Camera className="h-5 w-5" />
+                    </button>
                 </div>
-            </div>
 
-            <div className="min-h-0 flex-1 overflow-y-auto pr-1">
-                {isLoading ? (
-                    <div className="flex h-64 flex-col items-center justify-center gap-3">
-                        <div className="h-12 w-12 animate-spin rounded-full border-4 border-indigo-200 border-t-indigo-600" />
-                        <p className="text-sm text-slate-500">ກຳລັງໂຫຼດສິນຄ້າ...</p>
-                    </div>
-                ) : products.length === 0 ? (
-                    <Card className="border-dashed">
-                        <CardContent className="flex h-64 flex-col items-center justify-center p-6 text-center">
-                            <Package className="mb-3 h-16 w-16 text-slate-300" />
-                            <h3 className="mb-1 text-lg font-semibold text-slate-700">ບໍ່ພົບສິນຄ້າ</h3>
-                            <p className="text-sm text-slate-500">{searchTerm ? "ລອງຄົ້ນຫາດ້ວຍຄຳອື່ນ" : "ກະລຸນາເພີ່ມສິນຄ້າ"}</p>
-                        </CardContent>
-                    </Card>
-                ) : viewMode === "grid" ? (
-                    <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3 lg:grid-cols-5 2xl:grid-cols-6">
-                        {products.map((product, index) => (
-                            <ProductCard
-                                key={product._id}
-                                index={index}
-                                isLoading={loadingId === product._id}
-                                onClick={() => handleAddToCart(product)}
-                                product={product}
-                                saleMode={saleMode}
-                                sortBy={sortBy}
+                <div className="grid h-12 grid-cols-4 divide-x divide-slate-200 border-t border-slate-200 md:h-auto md:border-l md:border-t-0">
+                    {CATALOG_FIELDS.map(({ key, label }) => (
+                        <label key={key} className="flex min-w-0 flex-col justify-center px-3 focus-within:bg-slate-50 md:w-[84px]">
+                            <span className="text-[11px] leading-tight text-slate-500">{label}</span>
+                            <input
+                                value={search.catalog[key]}
+                                onChange={(e) =>
+                                    changeSearch({ text: "", catalog: { ...search.catalog, [key]: e.target.value } })
+                                }
+                                onFocus={() => setIsOpen(hasSearch)}
+                                placeholder="–"
+                                autoComplete="off"
+                                className="w-full bg-transparent text-sm font-semibold text-slate-900 outline-none placeholder:font-normal placeholder:text-slate-300"
                             />
-                        ))}
-                    </div>
-                ) : (
-                    <div className="space-y-2">
-                        {products.map((product, index) => (
-                            <ProductListRow
-                                key={product._id}
-                                index={index}
-                                isLoading={loadingId === product._id}
-                                onClick={() => handleAddToCart(product)}
-                                product={product}
-                                saleMode={saleMode}
-                                sortBy={sortBy}
-                            />
-                        ))}
-                    </div>
-                )}
-            </div>
+                        </label>
+                    ))}
+                </div>
+                {/* ຟອມທີ່ມີຫຼາຍຊ່ອງ ຕ້ອງມີປຸ່ມ submit ຈຶ່ງກົດ Enter ໄດ້ */}
+                <button type="submit" className="hidden" />
+            </form>
+
+            {isOpen && hasSearch && (
+                <div className="absolute inset-x-0 top-full max-h-[65vh] overflow-y-auto border-y border-slate-200 bg-white shadow-lg">
+                    {results.length === 0 ? (
+                        <p className="px-4 py-5 text-sm text-slate-500">{isSearching ? "ກຳລັງຄົ້ນຫາ..." : "ບໍ່ພົບສິນຄ້າ"}</p>
+                    ) : (
+                        <ul className="divide-y divide-slate-100">
+                            {results.map((product, index) => (
+                                <SearchResultRow
+                                    key={product._id}
+                                    product={product}
+                                    saleMode={saleMode}
+                                    isHighlighted={index === highlighted}
+                                    isDisabled={isAdding}
+                                    onSelect={() => handleAddToCart(product)}
+                                />
+                            ))}
+                        </ul>
+                    )}
+                </div>
+            )}
 
             <BarcodeScannerModal
                 isOpen={isScanModalOpen}
                 onClose={() => setIsScanModalOpen(false)}
                 onBarcodeScanned={handleCameraScanned}
-                isLoading={isLookingUpBarcode}
+                isLoading={isLookingUp}
             />
         </div>
     );
 }
 
-interface ProductDisplayProps {
-    index: number;
-    isLoading: boolean;
-    onClick: () => void;
+interface SearchResultRowProps {
     product: Product;
     saleMode: POSSaleMode;
-    sortBy: string;
+    isHighlighted: boolean;
+    isDisabled: boolean;
+    onSelect: () => void;
 }
 
-function ProductCard({ index, isLoading, onClick, product, saleMode, sortBy }: ProductDisplayProps) {
-    const price = getProductSalePrice(product, saleMode);
+function SearchResultRow({ product, saleMode, isHighlighted, isDisabled, onSelect }: SearchResultRowProps) {
+    const rowRef = useRef<HTMLButtonElement>(null);
     const theme = saleModeConfig[saleMode];
+    const isOutOfStock = product.stock <= 0;
+    const catalogText = CATALOG_FIELDS.filter(({ key }) => product.catalog?.[key])
+        .map(({ key, label }) => `${label} ${product.catalog?.[key]}`)
+        .join(" · ");
+
+    useEffect(() => {
+        if (isHighlighted) rowRef.current?.scrollIntoView({ block: "nearest" });
+    }, [isHighlighted]);
 
     return (
-        <Card
-            onClick={onClick}
-            className={cn(
-                "group relative cursor-pointer overflow-hidden rounded-md border-slate-200 bg-white shadow-sm transition-all hover:-translate-y-0.5 hover:shadow-md active:scale-[0.98]",
-                theme.hoverBorder,
-                product.stock <= 0 && "cursor-not-allowed opacity-50",
-                isLoading && "pointer-events-none"
-            )}
-        >
-            {isLoading && <LoadingOverlay />}
-            <div className="relative aspect-[4/3] overflow-hidden bg-white">
-                <ProductImage product={product} />
-            </div>
-
-            <CardContent className="flex min-h-[96px] flex-col p-1.5">
-                <div className="mb-1 flex items-center justify-between gap-1">
-                    <Badge variant="secondary" className="h-4 bg-slate-100 px-1 text-[9px] text-slate-600">
-                        <Package className="mr-0.5 h-2.5 w-2.5" />
-                        {product.stock}
-                    </Badge>
-                    <div className="flex min-w-0 items-center gap-1">
-                        {index < 3 && (product.soldCount || 0) > 0 && sortBy === "best_selling" && (
-                            <Badge className="h-4 border-0 bg-orange-500 px-1 text-[9px] text-white">
-                                <Flame className="mr-0.5 h-2 w-2 fill-white" />
-                                HOT
-                            </Badge>
-                        )}
-                        {product.stock <= 0 && <Badge className="h-4 bg-red-500 px-1 text-[9px] text-white">ໝົດ</Badge>}
-                        <span className="truncate text-[9px] font-medium text-slate-400">{product.unit || "unit"}</span>
-                    </div>
-                </div>
-
-                <h3 className={cn("line-clamp-2 min-h-[30px] text-[11px] font-bold leading-snug text-slate-900", saleMode === "wholesale" ? "group-hover:text-emerald-800" : "group-hover:text-sky-800")}>
-                    {product.name}
-                </h3>
-                <p className="truncate font-mono text-[9px] text-slate-400">{product.barcode || "-"}</p>
-
-                <div className="mt-auto flex items-end justify-between gap-1.5 border-t border-slate-100 pt-1.5">
-                    <div className="min-w-0">
-                        {isWholesalePriceFallback(product, saleMode) && (
-                            <p className="mb-0.5 text-[9px] font-semibold text-amber-600">ໃຊ້ລາຄາປີກ</p>
-                        )}
-                        <p className={cn("text-sm font-black", theme.accentText)}>
-                            {price.toLocaleString()}
-                        </p>
-                    </div>
-                    <div className={cn("flex h-6 w-6 shrink-0 items-center justify-center rounded-md transition-colors group-hover:text-white", theme.buttonSoft, saleMode === "wholesale" ? "group-hover:bg-emerald-600" : "group-hover:bg-sky-600")}>
-                        <Plus className="h-3.5 w-3.5" />
-                    </div>
-                </div>
-            </CardContent>
-        </Card>
-    );
-}
-
-function ProductListRow({ index, isLoading, onClick, product, saleMode, sortBy }: ProductDisplayProps) {
-    const price = getProductSalePrice(product, saleMode);
-    const theme = saleModeConfig[saleMode];
-
-    return (
-        <Card
-            onClick={onClick}
-            className={cn(
-                "group relative cursor-pointer overflow-hidden rounded-lg border-slate-200 bg-white shadow-sm transition-all hover:shadow-md active:scale-[0.99]",
-                theme.hoverBorder,
-                product.stock <= 0 && "cursor-not-allowed opacity-50",
-                isLoading && "pointer-events-none"
-            )}
-        >
-            {isLoading && <LoadingOverlay />}
-            <CardContent className="flex items-center gap-2 p-2">
-                <div className="h-14 w-16 shrink-0 overflow-hidden rounded-md border border-slate-100 bg-slate-100">
-                    <ProductImage product={product} />
-                </div>
+        <li>
+            <button
+                ref={rowRef}
+                type="button"
+                onClick={onSelect}
+                disabled={isDisabled || isOutOfStock}
+                className={cn(
+                    "flex w-full items-center gap-3 px-4 py-2 text-left hover:bg-slate-50",
+                    isHighlighted && theme.softBg,
+                    isOutOfStock && "opacity-50"
+                )}
+            >
+                <ProductThumb product={product} className="h-11 w-11" />
                 <div className="min-w-0 flex-1">
-                    <div className="mb-0.5 flex flex-wrap items-center gap-1.5">
-                        <h3 className={cn("line-clamp-1 text-sm font-bold text-slate-900", saleMode === "wholesale" ? "group-hover:text-emerald-800" : "group-hover:text-sky-800")}>{product.name}</h3>
-                        {index < 3 && (product.soldCount || 0) > 0 && sortBy === "best_selling" && (
-                            <Badge className="border-0 bg-orange-500 text-white">
-                                <Flame className="mr-1 h-3 w-3 fill-white" />
-                                HOT
-                            </Badge>
-                        )}
-                        {product.stock <= 0 && <Badge className="bg-red-500 text-white">ໝົດສະຕ໋ອກ</Badge>}
-                    </div>
-                    <div className="flex flex-wrap gap-2 text-[11px] text-slate-500">
-                        <span className="font-mono">{product.barcode || "-"}</span>
-                        <span>ສະຕ໋ອກ: {product.stock} {product.unit || "unit"}</span>
-                    </div>
-                </div>
-                <div className="shrink-0 text-right">
-                    {isWholesalePriceFallback(product, saleMode) && (
-                        <p className="text-[10px] font-semibold text-amber-600">ໃຊ້ລາຄາປີກ</p>
-                    )}
-                    <p className={cn("text-lg font-black", theme.accentText)}>
-                        {price.toLocaleString()}
+                    <p className="truncate text-sm font-semibold text-slate-900">{product.name}</p>
+                    <p className="truncate text-xs text-slate-500">
+                        {product.barcode || "-"}
+                        {catalogText && ` · ${catalogText}`}
                     </p>
-                    <p className="text-xs text-slate-400">LAK</p>
                 </div>
-                <div className={cn("flex h-8 w-8 shrink-0 items-center justify-center rounded-md transition-colors group-hover:text-white", theme.buttonSoft, saleMode === "wholesale" ? "group-hover:bg-emerald-600" : "group-hover:bg-sky-600")}>
-                    <Plus className="h-4 w-4" />
+                <div className="shrink-0 text-right tabular-nums">
+                    <p className="text-sm font-semibold text-slate-900">{getProductSalePrice(product, saleMode).toLocaleString()}</p>
+                    <p className={cn("text-xs", isOutOfStock ? "text-red-600" : "text-slate-500")}>
+                        {isWholesalePriceFallback(product, saleMode) && <span className="text-amber-700">ໃຊ້ລາຄາປີກ · </span>}
+                        {isOutOfStock ? "ໝົດ" : `ເຫຼືອ ${product.stock} ${product.unit || ""}`}
+                    </p>
                 </div>
-            </CardContent>
-        </Card>
-    );
-}
-
-function LoadingOverlay() {
-    return (
-        <div className="absolute inset-0 z-20 flex items-center justify-center bg-white/80 backdrop-blur-sm">
-            <div className="h-8 w-8 animate-spin rounded-full border-4 border-indigo-200 border-t-indigo-600" />
-        </div>
+            </button>
+        </li>
     );
 }

@@ -35,7 +35,7 @@ export interface Customer {
 }
 
 export const getCustomers = async (search?: string) => {
-    const response = await axios.get(`/customers${search ? `?search=${search}` : ''}`);
+    const response = await axios.get("/customers", { params: { search: search || undefined } });
     return response.data;
 };
 

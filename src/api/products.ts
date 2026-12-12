@@ -118,6 +118,12 @@ export const getProducts = async (page = 1, limit = 10, search?: string, filters
     return response.data;
 };
 
+/** ຫາສິນຄ້າທີ່ບາໂຄດຕົງທຸກຕົວອັກສອນເທົ່ານັ້ນ */
+export const getProductByBarcode = async (barcode: string): Promise<Product | undefined> => {
+    const response = await api.get("/products", { params: { page: 1, limit: 1, barcode } });
+    return response.data.data?.find((product: Product) => product.barcode === barcode);
+};
+
 export const searchProducts = async (query: string) => {
     const response = await api.get(`/products/search?query=${query}`);
     return response.data;

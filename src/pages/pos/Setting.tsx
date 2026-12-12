@@ -11,29 +11,19 @@ import Bill58mm from "./components/bill-templates/Bill58mm";
 import Bill80mm from "./components/bill-templates/Bill80mm";
 import BillA5 from "./components/bill-templates/BillA5";
 import BillA4 from "./components/bill-templates/BillA4";
-import type { BillConfig, BillPrintData } from "./components/bill-templates/billPrintUtils";
+import {
+    createBillConfig,
+    loadBillConfig,
+    saveBillConfig,
+    type BillConfig,
+    type BillPrintData,
+} from "./components/bill-templates/billPrintUtils";
 
 const PAPER_SIZES: Record<NonNullable<BillConfig["paperSize"]>, { width: string; description: string }> = {
     "58mm": { width: "58mm", description: "58mm" },
     "80mm": { width: "80mm", description: "80mm" },
     A4: { width: "210mm", description: "A4" },
     A5: { width: "148mm", description: "A5" },
-};
-
-const createBillConfig = (paperSize: NonNullable<BillConfig["paperSize"]>): BillConfig => {
-    const is58mm = paperSize === "58mm";
-
-    return {
-        paperSize,
-        showLogo: !is58mm,
-        showQR: !is58mm,
-        showNotes: true,
-        fontSize: "medium",
-    };
-};
-
-const normalizeBillConfig = (config?: Partial<BillConfig>): BillConfig => {
-    return createBillConfig(config?.paperSize || "80mm");
 };
 
 let sampleData: BillPrintData = {
@@ -68,7 +58,7 @@ let sampleData: BillPrintData = {
 
 const Setting = () => {
     const contentRef = useRef<HTMLDivElement>(null);
-    const [config, setConfig] = useState<BillConfig>(() => createBillConfig("80mm"));
+    const [config, setConfig] = useState<BillConfig>(loadBillConfig);
     const [receiptNote, setReceiptNote] = useState("");
 
     const handlePrintTest = useReactToPrint({
@@ -111,26 +101,11 @@ const Setting = () => {
         },
     });
 
-    useEffect(() => {
-        const saved = localStorage.getItem("billConfig");
-        if (!saved) return;
-
-        try {
-            setConfig(normalizeBillConfig(JSON.parse(saved) as Partial<BillConfig>));
-        } catch (e) {
-            console.error("Failed to load bill config", e);
-        }
-    }, []);
-
     const handlePaperSizeChange = (paperSize: NonNullable<BillConfig["paperSize"]>) => {
-        setConfig(createBillConfig(paperSize));
-    };
-
-    const handleSave = () => {
-        const normalizedConfig = normalizeBillConfig(config);
-        localStorage.setItem("billConfig", JSON.stringify(normalizedConfig));
-        setConfig(normalizedConfig);
-        toast.success("Bill settings saved!");
+        const nextConfig = createBillConfig(paperSize);
+        saveBillConfig(nextConfig);
+        setConfig(nextConfig);
+        toast.success(`ບັນທຶກແລ້ວ: ບິນຂາຍຈະພິມຂະໜາດ ${paperSize}`);
     };
 
     const renderBillTemplate = () => {
@@ -230,10 +205,6 @@ const Setting = () => {
                                 <Button onClick={() => handlePrintTest()} variant="secondary" className="w-full gap-2 bg-slate-100 text-slate-700 hover:bg-slate-200">
                                     <Printer className="h-4 w-4" />
                                     Print Test
-                                </Button>
-                                <Button onClick={handleSave} className="w-full gap-2 bg-indigo-600 hover:bg-indigo-700">
-                                    <Save className="h-4 w-4" />
-                                    Save
                                 </Button>
                             </div>
                         </div>

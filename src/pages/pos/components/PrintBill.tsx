@@ -1,10 +1,10 @@
-import { useRef, useEffect, useState } from "react";
+import { useRef, useEffect } from "react";
 import { useReactToPrint } from "react-to-print";
 import Bill58mm from "./bill-templates/Bill58mm";
 import Bill80mm from "./bill-templates/Bill80mm";
 import BillA5 from "./bill-templates/BillA5";
 import BillA4 from "./bill-templates/BillA4";
-import type { BillConfig, BillPrintData } from "./bill-templates/billPrintUtils";
+import { loadBillConfig, type BillConfig, type BillPrintData } from "./bill-templates/billPrintUtils";
 
 interface PrintBillProps {
     data: BillPrintData | null;
@@ -14,25 +14,6 @@ interface PrintBillProps {
 
 export default function PrintBill({ data, clearData, overridePaperSize }: PrintBillProps) {
     const contentRef = useRef<HTMLDivElement>(null);
-    const [config] = useState<BillConfig>(() => {
-        const saved = localStorage.getItem("billConfig");
-        if (saved) {
-            try {
-                return JSON.parse(saved) as BillConfig;
-            } catch (e) {
-                console.error("Failed to load bill config", e);
-            }
-        }
-
-        return {
-            paperSize: "80mm",
-            showLogo: true,
-            showQR: true,
-            showNotes: true,
-            fontSize: "medium",
-        };
-    });
-
     const handlePrint = useReactToPrint({
         contentRef: contentRef,
         documentTitle: `Bill-${data?.orderId}`,
@@ -51,6 +32,7 @@ export default function PrintBill({ data, clearData, overridePaperSize }: PrintB
 
     // Render appropriate bill template based on paper size
     const renderBillTemplate = () => {
+        const config = loadBillConfig();
         const paperSize = overridePaperSize ?? config.paperSize;
         const templateProps = { data, config };
 

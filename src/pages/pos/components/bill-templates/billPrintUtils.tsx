@@ -8,6 +8,35 @@ export interface BillConfig {
     fontSize: "small" | "medium" | "large";
 }
 
+const BILL_CONFIG_KEY = "billConfig";
+
+export const createBillConfig = (paperSize: NonNullable<BillConfig["paperSize"]>): BillConfig => {
+    const is58mm = paperSize === "58mm";
+
+    return {
+        paperSize,
+        showLogo: !is58mm,
+        showQR: !is58mm,
+        showNotes: true,
+        fontSize: "medium",
+    };
+};
+
+/** ໃຊ້ຮ່ວມກັນທັງ Print Test ແລະ ຕອນຂາຍຈິງ ເພື່ອໃຫ້ບິນອອກມາຄືກັນ */
+export const loadBillConfig = (): BillConfig => {
+    try {
+        const saved = JSON.parse(localStorage.getItem(BILL_CONFIG_KEY) || "{}") as Partial<BillConfig>;
+        return createBillConfig(saved.paperSize || "80mm");
+    } catch (e) {
+        console.error("Failed to load bill config", e);
+        return createBillConfig("80mm");
+    }
+};
+
+export const saveBillConfig = (config: BillConfig) => {
+    localStorage.setItem(BILL_CONFIG_KEY, JSON.stringify(config));
+};
+
 export interface BillTenantInfo {
     shopName?: string;
     logo?: string | null;

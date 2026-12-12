@@ -5,12 +5,13 @@ import { getCategories } from "../api/categories";
 import { useAuthStore } from "@/store/useAuthStore";
 
 // Products
-export const useGetProducts = (page = 1, limit = 10, search?: string, filters?: ProductFilters & { sort?: string }) => {
+export const useGetProducts = (page = 1, limit = 10, search?: string, filters?: ProductFilters & { sort?: string }, enabled = true) => {
   const tenantId = useAuthStore((state) => state.user?.tenantId || state.user?.id);
   return useQuery({
     queryKey: ["products", tenantId, page, limit, search, filters],
     queryFn: () => getProducts(page, limit, search, filters),
     staleTime: 30_000,
+    enabled,
   });
 };
 
