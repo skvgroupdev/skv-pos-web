@@ -154,7 +154,7 @@ export function POSProductGrid({ saleMode, isSaleModeSyncing = false }: POSProdu
     const submitBarcode = async (code: string, scannedCode = "") => {
         setIsLookingUp(true);
         try {
-            for (const candidate of new Set([code, scannedCode, scannedCode.toLowerCase()])) {
+            for (const candidate of new Set([code, scannedCode])) {
                 const product = candidate && (await getProductByBarcode(candidate));
                 if (product) {
                     handleAddToCart(product);

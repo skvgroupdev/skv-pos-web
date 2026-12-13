@@ -84,7 +84,10 @@ function BarcodeScannerForm({
         if (code.startsWith('Digit')) {
             char = code.replace('Digit', '');
         } else if (code.startsWith('Key')) {
-            char = code.replace('Key', '').toLowerCase();
+            const letter = code.replace('Key', '');
+            // ຮັກສາໂຕພິມນ້ອຍ/ໃຫຍ່ຕາມທີ່ພິມ — ແປ້ນພິມລາວບໍ່ໃຫ້ໂຕອັງກິດ ຈຶ່ງເບິ່ງຈາກ Shift ແທນ
+            if (/^[a-z]$/i.test(e.key)) char = e.key;
+            else char = e.shiftKey ? letter : letter.toLowerCase();
         } else if (code === 'Minus') char = '-';
         else if (code === 'Equal') char = '=';
 

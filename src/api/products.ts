@@ -118,10 +118,15 @@ export const getProducts = async (page = 1, limit = 10, search?: string, filters
     return response.data;
 };
 
-/** ຫາສິນຄ້າທີ່ບາໂຄດຕົງທຸກຕົວອັກສອນເທົ່ານັ້ນ */
+/**
+ * ຫາສິນຄ້າທີ່ບາໂຄດຕົງທັງລະຫັດ ໂດຍບໍ່ສົນໂຕພິມນ້ອຍ/ໃຫຍ່ (EL-0001 = el-0001).
+ * ຖ້າມີຫຼາຍສິນຄ້າທີ່ຕ່າງກັນແຕ່ໂຕພິມ ຈະເອົາອັນທີ່ຕົງທຸກໂຕເທົ່ານັ້ນ ເພື່ອບໍ່ໃຫ້ໄດ້ຜິດໂຕ
+ */
 export const getProductByBarcode = async (barcode: string): Promise<Product | undefined> => {
-    const response = await api.get("/products", { params: { page: 1, limit: 1, barcode } });
-    return response.data.data?.find((product: Product) => product.barcode === barcode);
+    const response = await api.get("/products", { params: { page: 1, limit: 10, barcode } });
+    const products: Product[] = response.data.data || [];
+    const matches = products.filter((product) => product.barcode?.toLowerCase() === barcode.toLowerCase());
+    return matches.length === 1 ? matches[0] : matches.find((product) => product.barcode === barcode);
 };
 
 export const searchProducts = async (query: string) => {

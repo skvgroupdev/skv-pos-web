@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import type { CreateProductDto, Product, ProductFilters, UpdateProductDto } from "@/api/products";
-import { adjustProductStock, countProductStock, searchProducts } from "@/api/products";
+import { adjustProductStock, countProductStock, getProductByBarcode } from "@/api/products";
 import { getTenant } from "@/api/tenants";
 import { useAuthStore } from "@/store/useAuthStore";
 import {
@@ -174,10 +174,7 @@ export const useProductsManagement = () => {
         setStockSource("scan");
 
         try {
-            const results = await searchProducts(barcode);
-            const match = results.find((product: Product) => {
-                return product.barcode === barcode;
-            });
+            const match = await getProductByBarcode(barcode);
 
             setIsScanModalOpen(false);
             if (match) {
